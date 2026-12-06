@@ -21,7 +21,7 @@ codex mcp add chasqui -- "$PWD/.venv/bin/chasqui-mcp" --model-digest "$MODEL_DIG
 
 Set `MODEL_DIGEST` to the verified 64-character digest before registering the server. The command registers a local subprocess in Codex. For interactive use, set its `default_tools_approval_mode` to `"prompt"` and allow the `delegate` tool. Allow a Codex tool timeout of at least 130 seconds for the worker's 120-second client deadline. Start a Codex session and ask it to call `chasqui.delegate` once with a short synthetic objective and context, then evaluate the result separately. [Codex MCP configuration](https://learn.chatgpt.com/docs/extend/mcp?surface=cli#configure-with-configtoml)
 
-The tool returns a validated proposal and a small observation record, or a typed failure. Chasqui checks the operator's pinned digest against the installed model before inference and against the loaded model after it. Those are service observations around the request. Keep sensitive context and raw receipts outside hosted Codex sessions. [MCP design decision](docs/decisions/ADR-005.md)
+The tool returns a validated proposal and a small observation record, or a typed failure. Chasqui checks the operator's pinned digest against the installed model before inference and against the loaded model after it. Those are service observations around the request. Keep sensitive context and raw receipts outside hosted Codex sessions. [MCP design decision](docs/decisions/ADR-005.md) · [First live smoke test](docs/evidence/mcp-smoke.md)
 
 ## Goldfish workflow
 
