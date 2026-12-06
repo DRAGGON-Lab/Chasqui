@@ -30,6 +30,10 @@ Acceptance requires observed local inference at the selected identity. Record fa
 
 Verify exact revision, locked package, hosted checks, native smoke receipt, accepted ADRs and public safety. Preserve six ANDES quality dimensions with explicit not_run/not_applicable and rationale; record distinct reviewer and maintainer acceptance. Document blockers and next approved task; no M1 implementation, release or protected merge. Acceptance: no hard-gate failures, exact evidence links and human acceptance; otherwise remain blocked.
 
+### Optional follow-up — Automated public-content pattern check (security, L2)
+
+Dependency: M0-03 acceptance. Evaluate invoking the exact pinned ANDES scanner without vendoring it. Audit scanner and dependency provenance and licenses, define reviewed input coverage and suppression authority, and use synthetic checks for detection, redaction and failure handling. Review workflow permissions and record limitations before proposing adoption. The contribution workflow uses manual public-content review in the meantime.
+
 ## EPIC-M1 — Single stateless Goldfish (blocked; L2)
 
 Objective: one local inference worker, no tools. Parent depends on M0 acceptance. Implement in small PRs only after scope authorized. Before code, freeze precise schema bounds, expected fixtures and exit semantics; keep independent evaluation private.
