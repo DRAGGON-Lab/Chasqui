@@ -20,11 +20,19 @@ Scope .github/workflows/foundation.yml, CONTRIBUTING.md, issue/PR templates, doc
 
 ### M0-04 — Native Ollama readiness and one-model smoke (spike, L1; dependency M0-03)
 
-Operator performs approved native checks; no automated installs or downloads by agents. Record actual OS/architecture, Ollama version, model tag and full observed identity/digest, quantization/backend if observed, local-only settings verification, loaded model allocation, prompt/generation timings and limitations. Use synthetic request only: ask for a simple DNA alphabet validator and tests; inspect generated response, do not run generated code. Commands: ollama --version; ollama list; ollama show qwen3.6:35b-mlx; ollama run qwen3.6:35b-mlx --verbose; ollama ps. Record failures, no hardware or backend guess. Private raw output; publish only cleared metadata or synthetic fixture. Acceptance: observed local inference at selected identity, or explicit blocked task and remediation; no simulated substitute. No application runtime.
+The operator performs approved native checks. First record the Ollama version with `ollama --version`, verify that the client targets the intended loopback service and confirm that cloud features are disabled on that service. Then use `ollama list` and `ollama show qwen3.6:35b-mlx` to verify that the selected model is installed and that its observed identity matches the expected identity.
+
+If any prerequisite is missing, mismatched or unverified, record a blocker and stop before submitting a prompt. Model downloads require separate operator approval. For the installed Ollama version, confirm that the chosen smoke method will fail if the model is unavailable, without downloading a model or falling back to the cloud. Use only the approved method to submit a synthetic request for a simple DNA alphabet validator and tests. Inspect the response without running generated code. Record actual OS and architecture, Ollama version, model tag and full observed identity or digest, local-only settings verification, loaded model allocation, prompt and generation timings, and limitations. Use `ollama ps` to inspect the loaded model. Record quantization and backend where observed. Keep raw output private and publish only cleared metadata or a synthetic fixture.
+
+Acceptance requires observed local inference at the selected identity. Record failed, blocked and simulated attempts with their limitations. The native evidence requirement for M0-04 and M0-05 remains open until the local smoke passes. No application runtime.
 
 ### M0-05 — Independent foundation closeout (review, L2; dependency M0-04)
 
 Verify exact revision, locked package, hosted checks, native smoke receipt, accepted ADRs and public safety. Preserve six ANDES quality dimensions with explicit not_run/not_applicable and rationale; record distinct reviewer and maintainer acceptance. Document blockers and next approved task; no M1 implementation, release or protected merge. Acceptance: no hard-gate failures, exact evidence links and human acceptance; otherwise remain blocked.
+
+### Optional follow-up — Automated public-content pattern check (security, L2)
+
+Dependency: M0-03 acceptance. Evaluate invoking the exact pinned ANDES scanner without vendoring it. Audit scanner and dependency provenance and licenses, define reviewed input coverage and suppression authority, and use synthetic checks for detection, redaction and failure handling. Review workflow permissions and record limitations before proposing adoption. The contribution workflow uses manual public-content review in the meantime.
 
 ## EPIC-M1 — Single stateless Goldfish (blocked; L2)
 

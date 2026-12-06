@@ -1,0 +1,49 @@
+# Python environments, caches and build outputs
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+*.egg-info/
+
+# Local configuration and credentials
+.env
+.env.*
+.envrc
+.netrc
+.pypirc
+.aws/
+.ssh/
+credentials/
+credentials*.json
+secrets/
+secrets*.json
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Model weights
+.ollama/
+models/
+model-weights/
+*.gguf
+*.safetensors
+*.ckpt
+*.pt
+*.pth
+*.onnx
+*.mlpackage/
+pytorch_model*.bin
+
+# Private inputs and execution outputs
+private/
+private-research/
+research-inputs/
+receipts/
+logs/
+*.log
+telemetry/
