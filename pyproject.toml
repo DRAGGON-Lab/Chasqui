@@ -1,0 +1,22 @@
+[build-system]
+requires = ["uv_build==0.13.10"]
+build-backend = "uv_build"
+
+[project]
+name = "chasqui"
+version = "0.1.0"
+description = "Foundation package for the Chasqui agent execution runtime"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = []
+
+[dependency-groups]
+dev = ["pytest>=8.4.2,<9", "ruff>=0.16.3,<0.17"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py312"

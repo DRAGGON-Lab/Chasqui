@@ -4,7 +4,7 @@ Local models for science and engineering.
 
 Chasqui is a project to build a local-first, model-agnostic agent execution runtime. It complements [ANDES](https://github.com/DRAGGON-Lab/ANDES), which defines governance, authority, task contracts and evidence. Chasqui will provide bounded local inference first, with controlled execution planned for a later milestone.
 
-**Status:** M0 documentation candidate. No runtime, installed package, agent, tool execution or MCP integration is implemented yet.
+**Status:** The M0 foundation package exposes the installed version as `chasqui.__version__`. Inference and agent execution are planned.
 
 ## Planned first Goldfish
 
@@ -34,15 +34,30 @@ flowchart LR
 
 ## Local development
 
-Clone into a development directory:
+Use Python 3.12 and uv 0.13.10. The package uses uv's build backend because it supports the standard `src` layout and is bundled with this version of uv. The package has no runtime dependencies. The development group provides pytest and Ruff. The package was built and tested locally with Python 3.12.16.
+
+The locked setup below requires `uv.lock`. The M0-02 draft is pending lockfile generation against PyPI.
 
 ```sh
 git clone https://github.com/DRAGGON-Lab/Chasqui.git
 cd Chasqui
-git status --short
+uv sync --locked --no-dev
+uv run --locked --no-dev python -c "import chasqui; print(chasqui.__version__)"
 ```
 
-Target: Python 3.12+, uv and native Ollama on macOS ARM64. Docker Compose is deliberately not required; native inference preserves access to Apple Silicon acceleration. Containerized tool execution is a future design decision.
+Install development tools and run the checks:
+
+```sh
+uv sync --locked
+uv run --locked pytest
+uv run --locked ruff check .
+uv run --locked ruff format --check .
+git diff --check
+```
+
+Fetching the development dependencies may require network access. The smoke test uses Python package metadata and runs without Ollama, network access or API credentials. Keep credentials, model weights, private inputs, receipts, logs and telemetry outside the checkout. Ignore rules provide a second layer of protection.
+
+## Future native inference
 
 For M0-04, the operator must confirm that the Ollama CLI targets the intended local service and that cloud features are disabled before running the service queries below.
 
@@ -54,8 +69,6 @@ ollama ps
 ```
 
 The first model candidate is [Qwen3.6 35B MLX](https://ollama.com/library/qwen3.6:35b-mlx). Installation or download requires operator approval; no CI job downloads a model. Model availability, digest, local-only behavior and hardware performance need native verification.
-
-After the M0 packaging and CI tasks land, intended checks are `uv sync --locked`, `uv run --locked pytest`, `uv run --locked ruff check .`, `uv run --locked ruff format --check .` and `git diff --check`. These are planned commands, not completed checks.
 
 Start with AGENTS.md. ChatGPT plans and reviews intent; Codex implements approved bounded tasks; independent reviewers verify; the maintainer accepts consequential changes.
 
