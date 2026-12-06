@@ -13,7 +13,13 @@ license-files = ["LICENSE"]
 dependencies = []
 
 [dependency-groups]
-dev = ["pytest>=8.4.2,<9", "ruff>=0.16.3,<0.17"]
+dev = ["pytest>=9.2,<10", "ruff>=0.17.6,<0.18"]
+
+[tool.uv]
+# Mirror the Ruff 0.17.6 wheel metadata so uv can resolve a portable lock offline.
+dependency-metadata = [
+    { name = "ruff", version = "0.17.6", requires-python = ">=3.7", requires-dist = [] },
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

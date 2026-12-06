@@ -36,8 +36,6 @@ flowchart LR
 
 Use Python 3.12 and uv 0.13.10. The package uses uv's build backend because it supports the standard `src` layout and is bundled with this version of uv. The package has no runtime dependencies. The development group provides pytest and Ruff. The package was built and tested locally with Python 3.12.16.
 
-The locked setup below requires `uv.lock`. The M0-02 draft is pending lockfile generation against PyPI.
-
 ```sh
 git clone https://github.com/DRAGGON-Lab/Chasqui.git
 cd Chasqui
@@ -55,7 +53,7 @@ uv run --locked ruff format --check .
 git diff --check
 ```
 
-Fetching the development dependencies may require network access. The smoke test uses Python package metadata and runs without Ollama, network access or API credentials. Keep credentials, model weights, private inputs, receipts, logs and telemetry outside the checkout. Ignore rules provide a second layer of protection.
+Fetching the development dependencies may require network access. With the locked artifacts already in uv's cache, set `UV_OFFLINE=1` to run setup and checks offline. The smoke test uses Python package metadata and runs without Ollama, network access or API credentials. Keep credentials, model weights, private inputs, receipts, logs and telemetry outside the checkout. Ignore rules provide a second layer of protection.
 
 ## Future native inference
 
