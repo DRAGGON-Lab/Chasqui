@@ -4,11 +4,24 @@ Local models for science and engineering.
 
 Chasqui is a project to build a local-first, model-agnostic agent execution runtime. It complements [ANDES](https://github.com/DRAGGON-Lab/ANDES), which defines governance, authority, task contracts and evidence. Chasqui will provide bounded local inference first, with controlled execution planned for a later milestone.
 
-**Status:** The M0 foundation package exposes the installed version as `chasqui.__version__`. Inference and agent execution are planned.
+**Status:** The package exposes `chasqui.__version__` and includes a candidate local stdio MCP server for one Ollama model.
 
-## Planned first Goldfish
+## Connect Chasqui to Codex
 
-An operator will supply a bounded task and explicit context. One stateless Goldfish will invoke a local Ollama model, validate the structured output and return a proposal and producer receipt. A human or external Elephant (initially OpenAI/Codex) will evaluate the result and determine whether it is correct and ready for acceptance.
+Run the following from this checkout on macOS. Confirm the running Ollama service is bound to loopback and reports `cloud.disabled: true` in `GET /api/status`. Record the full SHA-256 digest of the locally installed `qwen3.6:35b-mlx` that you intend to use. The `GET /api/tags` response includes installed-model digests. [Ollama local-only configuration](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features)
+
+```sh
+uv sync --locked --no-dev
+codex mcp add chasqui -- "$PWD/.venv/bin/chasqui-mcp" --model-digest "$MODEL_DIGEST"
+```
+
+Set `MODEL_DIGEST` to the verified 64-character digest before registering the server. The command registers a local subprocess in Codex. For interactive use, set its `default_tools_approval_mode` to `"prompt"` and allow the `delegate` tool. Allow a Codex tool timeout of at least 130 seconds for the worker's 120-second client deadline. Start a Codex session and ask it to call `chasqui.delegate` once with a short synthetic objective and context, then evaluate the result separately. [Codex MCP configuration](https://learn.chatgpt.com/docs/extend/mcp?surface=cli#configure-with-configtoml)
+
+The tool returns a validated proposal and a small observation record, or a typed failure. Chasqui checks the operator's pinned digest against the installed model before inference and against the loaded model after it. Those are service observations around the request. Keep sensitive context and raw receipts outside hosted Codex sessions. [MCP design decision](docs/decisions/ADR-005.md)
+
+## Goldfish workflow
+
+An operator or Codex supplies a bounded task and explicit context. Chasqui invokes one local Ollama model, validates the structured output, and returns a proposal and observation. Codex evaluates the proposal and the maintainer owns acceptance.
 
 ```mermaid
 flowchart LR
@@ -16,7 +29,7 @@ flowchart LR
   T --> C[Chasqui Goldfish]
   C --> O[Local Ollama]
   O --> C
-  C --> R[Proposal and receipt]
+  C --> R[Proposal and observation]
   R --> H
   A[ANDES governance] -.-> T
   A -.-> H

@@ -12,6 +12,9 @@ license = "MIT"
 license-files = ["LICENSE"]
 dependencies = []
 
+[project.scripts]
+chasqui-mcp = "chasqui.mcp:main"
+
 [dependency-groups]
 dev = ["pytest>=9.2,<10", "ruff>=0.17.6,<0.18"]
 
