@@ -6,6 +6,8 @@ import time
 import uuid
 
 MODEL = "qwen3.6:35b-mlx"
+LOCAL_MODEL = f"{MODEL}:local"
+OLLAMA_VERSION = "0.40.21"
 OBJECTIVE_LIMIT = 512
 CONTEXT_LIMIT = 2048
 INPUT_BYTES = 4096
@@ -135,13 +137,20 @@ def _check_digest(response, expected, *, loaded):
         raise DelegationError(
             "invalid_response", "Ollama returned an invalid model listing."
         )
-    matches = [item.get("digest") for item in models if item.get("name") == MODEL]
+    matches = [item for item in models if item.get("name") == MODEL]
     if not matches:
         code = "model_identity_mismatch" if loaded else "model_unavailable"
         raise DelegationError(code, "Ollama did not report the expected model.")
-    if matches not in ([expected], [f"sha256:{expected}"]):
+    if len(matches) != 1 or matches[0].get("digest") not in (
+        expected,
+        f"sha256:{expected}",
+    ):
         raise DelegationError(
             "model_identity_mismatch", "The observed model digest did not match."
+        )
+    if matches[0].get("remote_model") or matches[0].get("remote_host"):
+        raise DelegationError(
+            "locality_unverified", "Ollama reported a remote-backed model."
         )
     return expected
 
@@ -149,7 +158,7 @@ def _check_digest(response, expected, *, loaded):
 def _proposal(response):
     message = response.get("message")
     if (
-        response.get("model") != MODEL
+        response.get("model") != LOCAL_MODEL
         or response.get("done") is not True
         or response.get("done_reason") != "stop"
         or not isinstance(message, dict)
@@ -174,6 +183,7 @@ def _proposal(response):
                 or any(not isinstance(item, str) or len(item) > 512 for item in items)
             ):
                 raise ValueError("Invalid proposal list")
+        json.dumps(proposal, ensure_ascii=False).encode("utf-8")
     except (KeyError, TypeError, ValueError, RecursionError) as error:
         raise DelegationError(
             "invalid_response", "Ollama returned an invalid proposal."
@@ -194,9 +204,9 @@ def delegate(arguments, expected_digest):
     version = _request("/api/version", limit=METADATA_BYTES, deadline=deadline).get(
         "version"
     )
-    if not isinstance(version, str) or not version or len(version) > 64:
+    if version != OLLAMA_VERSION:
         raise DelegationError(
-            "invalid_response", "Ollama did not report a valid server version."
+            "unsupported_backend", f"Chasqui requires Ollama server {OLLAMA_VERSION}."
         )
     _check_digest(
         _request("/api/tags", limit=METADATA_BYTES, deadline=deadline),
@@ -206,7 +216,7 @@ def delegate(arguments, expected_digest):
     response = _request(
         "/api/chat",
         payload={
-            "model": MODEL,
+            "model": LOCAL_MODEL,
             "messages": [
                 {
                     "role": "system",

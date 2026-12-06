@@ -76,7 +76,7 @@ def request(path, *, payload=None, limit, deadline):
     if path in ("/api/tags", "/api/ps"):
         return {"models": [{"name": ollama.MODEL, "digest": "a" * 64}]}
     assert path == "/api/chat"
-    assert payload["model"] == ollama.MODEL
+    assert payload["model"] == "qwen3.6:35b-mlx:local"
     assert "tools" not in payload and not payload["truncate"]
     assert payload["options"]["num_predict"] == 1024
     assert len(payload["messages"]) == 2
@@ -84,7 +84,7 @@ def request(path, *, payload=None, limit, deadline):
     assert task["context"] == "The widget must be blue."
     proposal = {"summary": "Widget requirement", "findings": ["Blue"], "limitations": []}
     return {
-        "model": ollama.MODEL,
+        "model": ollama.LOCAL_MODEL,
         "done": True,
         "done_reason": "stop",
         "message": {"role": "assistant", "content": json.dumps(proposal)},
@@ -106,15 +106,17 @@ with patch.object(ollama, "_request", side_effect=request) as transport:
 
 
 @pytest.mark.parametrize(
-    ("cloud_disabled", "digest", "failure"),
+    ("cloud_disabled", "version", "digest", "remote_host", "failure"),
     [
-        (False, DIGEST, "locality_unverified"),
-        (True, "b" * 64, "model_identity_mismatch"),
-        (True, None, "model_unavailable"),
+        (False, "0.40.21", DIGEST, "", "locality_unverified"),
+        (True, "0.40.20", DIGEST, "", "unsupported_backend"),
+        (True, "0.40.21", "b" * 64, "", "model_identity_mismatch"),
+        (True, "0.40.21", None, "", "model_unavailable"),
+        (True, "0.40.21", DIGEST, "https://example.invalid", "locality_unverified"),
     ],
 )
 def test_blocks_inference_when_preflight_fails(
-    monkeypatch, cloud_disabled, digest, failure
+    monkeypatch, cloud_disabled, version, digest, remote_host, failure
 ):
     from chasqui import ollama
 
@@ -122,9 +124,10 @@ def test_blocks_inference_when_preflight_fails(
         if path == "/api/status":
             return {"cloud": {"disabled": cloud_disabled}}
         if path == "/api/version":
-            return {"version": "0.40.21"}
+            return {"version": version}
         assert path == "/api/tags"
-        return {"models": [{"name": ollama.MODEL, "digest": digest}] if digest else []}
+        model = {"name": ollama.MODEL, "digest": digest, "remote_host": remote_host}
+        return {"models": [model] if digest else []}
 
     monkeypatch.setattr(ollama, "_request", request)
 
@@ -137,6 +140,12 @@ def test_blocks_inference_when_preflight_fails(
     ("content", "tool_calls", "loaded_digest", "failure"),
     [
         ("not JSON", None, DIGEST, "invalid_response"),
+        (
+            r'{"summary":"\ud800","findings":[],"limitations":[]}',
+            None,
+            DIGEST,
+            "invalid_response",
+        ),
         (
             '{"summary":"ok","findings":[],"limitations":[]}',
             [{"function": {}}],
@@ -161,7 +170,7 @@ def test_discards_bad_inference_results(
         "/api/version": {"version": "0.40.21"},
         "/api/tags": {"models": [{"name": ollama.MODEL, "digest": DIGEST}]},
         "/api/chat": {
-            "model": ollama.MODEL,
+            "model": ollama.LOCAL_MODEL,
             "done": True,
             "done_reason": "stop",
             "message": {

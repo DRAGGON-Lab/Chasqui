@@ -40,8 +40,8 @@ def _reply(identifier, *, result=None, error=None):
 
 
 def _call(arguments, digest, version):
-    signal.setitimer(signal.ITIMER_REAL, ollama.TIMEOUT)
     try:
+        signal.setitimer(signal.ITIMER_REAL, ollama.TIMEOUT)
         body = ollama.delegate(arguments, digest)
         failed = False
     except ollama.DelegationError as error:
