@@ -130,6 +130,7 @@ def _validate_input(arguments):
 
 
 def _check_digest(response, expected, *, loaded):
+    endpoint = "/api/ps" if loaded else "/api/tags"
     models = response.get("models")
     if not isinstance(models, list) or not all(
         isinstance(item, dict) for item in models
@@ -140,13 +141,15 @@ def _check_digest(response, expected, *, loaded):
     matches = [item for item in models if item.get("name") == MODEL]
     if not matches:
         code = "model_identity_mismatch" if loaded else "model_unavailable"
-        raise DelegationError(code, "Ollama did not report the expected model.")
+        raise DelegationError(code, f"Ollama {endpoint} did not list {MODEL}.")
     if len(matches) != 1 or matches[0].get("digest") not in (
         expected,
         f"sha256:{expected}",
     ):
         raise DelegationError(
-            "model_identity_mismatch", "The observed model digest did not match."
+            "model_identity_mismatch",
+            f"Ollama {endpoint} did not confirm the pinned digest for {MODEL}. "
+            "Compare the running server's /api/tags digest with --model-digest.",
         )
     if matches[0].get("remote_model") or matches[0].get("remote_host"):
         raise DelegationError(

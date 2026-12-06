@@ -134,6 +134,8 @@ def test_blocks_inference_when_preflight_fails(
     with pytest.raises(ollama.DelegationError) as observed:
         ollama.delegate(ARGUMENTS, DIGEST)
     assert observed.value.code == failure
+    if failure == "model_identity_mismatch":
+        assert "/api/tags" in str(observed.value)
 
 
 @pytest.mark.parametrize(
@@ -186,6 +188,8 @@ def test_discards_bad_inference_results(
     with pytest.raises(ollama.DelegationError) as observed:
         ollama.delegate(ARGUMENTS, DIGEST)
     assert observed.value.code == failure
+    if failure == "model_identity_mismatch":
+        assert "/api/ps" in str(observed.value)
 
 
 def test_deadline_returns_typed_failure():

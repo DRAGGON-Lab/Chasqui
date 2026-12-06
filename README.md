@@ -8,7 +8,11 @@ Chasqui is a project to build a local-first, model-agnostic agent execution runt
 
 ## Connect Chasqui to Codex
 
-Run the following from this checkout on macOS with Ollama server 0.40.21. Confirm the running service is bound to loopback and reports `cloud.disabled: true` in `GET /api/status`. Record the full SHA-256 digest of the locally installed `qwen3.6:35b-mlx` that you intend to use. The `GET /api/tags` response includes installed-model digests. [Ollama local-only configuration](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features)
+Run the following from this checkout on macOS with Ollama server 0.40.21. Confirm the running service is bound to loopback and reports `cloud.disabled: true` in `GET /api/status`. Find the full SHA-256 digest for `qwen3.6:35b-mlx` in the running server's model listing. Ollama prefers v2 manifests when both formats exist, so a legacy manifest can have a different digest. [Ollama local-only configuration](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features)
+
+```sh
+curl --noproxy '*' -fsS http://127.0.0.1:11434/api/tags
+```
 
 ```sh
 uv sync --locked --no-dev
