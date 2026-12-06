@@ -1,0 +1,47 @@
+name: Foundation checks
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  foundation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out the pull request head
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check the candidate and pull request diff
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          git diff --check "$BASE_SHA...HEAD" --
+
+      - name: Set up pinned uv and Python
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.10"
+          python-version: "3.12.16"
+          enable-cache: false
+          github-token: ""
+
+      - name: Install locked dependencies
+        run: uv sync --locked
+
+      - name: Test, lint and check formatting offline
+        env:
+          UV_OFFLINE: "1"
+        run: |
+          uv run --locked pytest
+          uv run --locked ruff check .
+          uv run --locked ruff format --check .

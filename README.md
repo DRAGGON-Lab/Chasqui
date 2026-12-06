@@ -48,6 +48,7 @@ flowchart LR
 - [Governance](docs/governance.md): pinned ANDES sources and authority.
 - [ADRs](docs/decisions/): proposed architectural decisions.
 - [Foundation tasks](docs/foundation-tasks.md): ordered, Codex-ready work.
+- [Contributing](CONTRIBUTING.md): local checks, CI and public-content review.
 
 ## Local development
 
