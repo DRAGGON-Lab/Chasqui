@@ -28,7 +28,7 @@ def _read_document(raw, fields, code, name):
     return body
 
 
-def _criteria(raw):
+def parse_criteria(raw):
     criteria = _read_document(
         raw,
         {"schema_version", "request", "model_digest", "findings"},
@@ -82,7 +82,7 @@ def verify(raw_evidence, raw_criteria, expected_sha256):
         "invalid_evidence",
         "evidence",
     )
-    criteria = _criteria(raw_criteria)
+    criteria = parse_criteria(raw_criteria)
     request_digest = contracts.request_sha256(criteria["request"])
     if evidence["request_sha256"] != request_digest:
         raise contracts.DelegationError(
