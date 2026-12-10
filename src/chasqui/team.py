@@ -172,10 +172,7 @@ def main():
     )
     options = parser.parse_args()
     try:
-        raw = sys.stdin.buffer.read(MESSAGE_LIMIT + 1)
-        if len(raw) > MESSAGE_LIMIT:
-            raise ValueError("Request too large")
-        arguments = contracts.json_object(raw)
+        arguments = contracts.read_json_object(sys.stdin.buffer, MESSAGE_LIMIT)
         report = asyncio.run(
             run_team(
                 arguments,

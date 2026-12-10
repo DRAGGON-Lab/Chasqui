@@ -1,7 +1,6 @@
-"""Check a pinned delegation record against a separate local criteria file."""
+"""Check chasqui-delegate --evidence output against a reviewer-owned criteria file."""
 
 import argparse
-import hashlib
 import json
 import re
 import sys
@@ -70,7 +69,7 @@ def verify(raw_evidence, raw_criteria, expected_sha256):
         raise contracts.DelegationError(
             "invalid_evidence", "The evidence document is too large."
         )
-    evidence_digest = hashlib.sha256(raw_evidence).hexdigest()
+    evidence_digest = contracts.sha256_hex(raw_evidence)
     if evidence_digest != expected_sha256:
         raise contracts.DelegationError(
             "evidence_digest_mismatch",
@@ -111,7 +110,7 @@ def verify(raw_evidence, raw_criteria, expected_sha256):
         "checks": checks,
         "unexpected_finding_count": unexpected,
         "request_sha256": request_digest,
-        "criteria_sha256": hashlib.sha256(raw_criteria).hexdigest(),
+        "criteria_sha256": contracts.sha256_hex(raw_criteria),
         "evidence_sha256": evidence_digest,
         "attempt_id": observation["attempt_id"],
         "model_digest": observation["loaded_model_digest"],

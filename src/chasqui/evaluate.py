@@ -1,7 +1,6 @@
 """Evaluate an exact, paired trial roster against protected fixture findings."""
 
 import argparse
-import hashlib
 import json
 import re
 from pathlib import Path
@@ -28,10 +27,6 @@ RUNTIME_ERRORS = {
 }
 
 
-def _digest(raw):
-    return hashlib.sha256(raw).hexdigest()
-
-
 def _is_pin(value):
     return (
         isinstance(value, str) and contracts.SHA256_PATTERN.fullmatch(value) is not None
@@ -51,7 +46,7 @@ def _read(root, relative, pin, kind):
         raise contracts.DelegationError(
             "artifact_too_large", f"The {kind} exceeds its input limit."
         )
-    if _digest(raw) != pin:
+    if contracts.sha256_hex(raw) != pin:
         raise contracts.DelegationError(
             f"{kind}_digest_mismatch", f"The {kind} bytes do not match their pin."
         )
@@ -255,7 +250,15 @@ def evaluate(root, protocol_pin, submissions_pin):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog=(
+            "Place protocol.json, submissions.json and environment.json at the root. "
+            "Use fixtures/<case>.json for criteria and "
+            "runs/<case>/<repeat>/<variant>.json for delegation records. "
+            "List submitted trials in alternating baseline/candidate order."
+        ),
+    )
     parser.add_argument(
         "--root",
         required=True,

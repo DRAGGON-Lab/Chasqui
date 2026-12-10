@@ -129,7 +129,9 @@ def main():
         "--model-digest", required=True, help="Expected installed model SHA-256."
     )
     parser.add_argument(
-        "--model", default=ollama.MODEL, help="Installed local model name:tag."
+        "--model",
+        default=ollama.MODEL,
+        help=f"Installed local model name:tag (default: {ollama.MODEL}).",
     )
     options = parser.parse_args()
     if not contracts.SHA256_PATTERN.fullmatch(options.model_digest):

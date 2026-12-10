@@ -1,6 +1,7 @@
 import json
 import subprocess
 import sys
+from importlib.metadata import version as installed_version
 
 import pytest
 
@@ -45,74 +46,21 @@ def session(*requests, mock=None, protocol_version="2025-11-25", model=None):
     return {line["id"]: line for line in map(json.loads, run.stdout.splitlines())}
 
 
-def test_discovers_one_tool_and_rejects_extra_arguments_before_inference():
-    replies = session(
-        request(2, "tools/list"),
-        request(
-            3,
-            "tools/call",
-            name="delegate",
-            arguments={**ARGUMENTS, "path": "/some/path"},
-        ),
-        request(4, "tools/call", name="unknown", arguments=ARGUMENTS),
-    )
-
-    assert replies[1]["result"]["protocolVersion"] == "2025-11-25"
-    assert [tool["name"] for tool in replies[2]["result"]["tools"]] == ["delegate"]
-    assert replies[3]["result"]["isError"] is True
-    assert replies[3]["result"]["structuredContent"]["code"] == "invalid_request"
-    assert replies[4]["error"]["code"] == -32602
-
-
-def test_operator_can_pin_a_different_installed_model():
-    mock = """
-from chasqui import mcp, ollama
-from unittest.mock import patch
-
-target = "mimo-v2.6:9b"
-local_target = f"{target}:local"
-
-def request(path, *, payload=None, limit, deadline):
-    if path == "/api/status":
-        return {"cloud": {"disabled": True}}
-    if path == "/api/version":
-        return {"version": "0.40.21"}
-    if path in ("/api/tags", "/api/ps"):
-        return {"models": [
-            {"name": ollama.MODEL, "digest": "b" * 64},
-            {"name": target, "digest": "a" * 64},
-        ]}
-    assert path == "/api/chat"
-    assert payload["model"] == local_target
-    assert "tools" not in payload
-    return {
-        "model": local_target, "done": True, "done_reason": "stop",
-        "message": {
-            "role": "assistant", "content": '{"summary":"ok","findings":[],"limitations":[]}'
-        }
-    }
-
-with patch.object(ollama, "_request", side_effect=request):
-    mcp.main()
-"""
-    replies = session(
-        request(2, "tools/call", name="delegate", arguments=ARGUMENTS),
-        mock=mock,
-        model="mimo-v2.6:9b",
-    )
-    body = replies[2]["result"]["structuredContent"]
-    assert body["observation"]["model"] == "mimo-v2.6:9b"
-    assert body["observation"]["loaded_model_digest"] == DIGEST
-
-
 @pytest.mark.parametrize("version", ["2025-11-25", "2025-06-18", "2025-03-26"])
 def test_advertises_delegation_contract_and_preserves_legacy_results(version):
     replies = session(
         request(2, "tools/list"),
         request(3, "tools/call", name="delegate", arguments={**ARGUMENTS, "extra": 0}),
+        request(4, "tools/call", name="unknown", arguments=ARGUMENTS),
         protocol_version=version,
     )
-    tool = replies[2]["result"]["tools"][0]
+    negotiated = replies[1]["result"]
+    assert negotiated["protocolVersion"] == version
+    assert negotiated["serverInfo"]["version"] == installed_version("chasqui")
+    tools = replies[2]["result"]["tools"]
+    assert [tool["name"] for tool in tools] == ["delegate"]
+    assert replies[4]["error"]["code"] == -32602
+    tool = tools[0]
     result = replies[3]["result"]
     assert tool["inputSchema"]["$id"] == "urn:chasqui:delegate:request:0.1"
     assert result["isError"] is True
@@ -166,8 +114,12 @@ with patch.object(ollama, "_request", side_effect=failure) as transport:
     assert replies[limit_id]["result"]["structuredContent"]["code"] == "unavailable"
 
 
-def test_delegates_once_and_returns_structured_proposal():
-    mock = """
+@pytest.mark.parametrize("model", [None, "mimo-v2.6:9b"])
+def test_delegates_once_to_the_pinned_model(model):
+    expected_model = model or "qwen3.6:35b-mlx"
+    mock = (
+        f"target = {expected_model!r}\n"
+        + """
 from chasqui import mcp, ollama
 from unittest.mock import patch
 import json
@@ -178,9 +130,12 @@ def request(path, *, payload=None, limit, deadline):
     if path == "/api/version":
         return {"version": "0.40.21"}
     if path in ("/api/tags", "/api/ps"):
-        return {"models": [{"name": ollama.MODEL, "digest": "a" * 64}]}
+        entries = [{"name": target, "digest": "a" * 64}]
+        if target != ollama.MODEL:
+            entries.insert(0, {"name": ollama.MODEL, "digest": "b" * 64})
+        return {"models": entries}
     assert path == "/api/chat"
-    assert payload["model"] == "qwen3.6:35b-mlx:local"
+    assert payload["model"] == f"{target}:local"
     assert "tools" not in payload and not payload["truncate"]
     assert payload["options"]["num_predict"] == 1024
     assert len(payload["messages"]) == 2
@@ -188,7 +143,7 @@ def request(path, *, payload=None, limit, deadline):
     assert task["context"] == "The widget must be blue."
     proposal = {"summary": "Widget requirement", "findings": ["Blue"], "limitations": []}
     return {
-        "model": f"{ollama.MODEL}:local",
+        "model": f"{target}:local",
         "done": True,
         "done_reason": "stop",
         "message": {"role": "assistant", "content": json.dumps(proposal)},
@@ -200,8 +155,9 @@ with patch.object(ollama, "_request", side_effect=request) as transport:
         "/api/status", "/api/version", "/api/tags", "/api/chat", "/api/ps"
     ]
 """
+    )
     call = request(3, "tools/call", name="delegate", arguments=ARGUMENTS)
-    replies = session(request(2, "tools/list"), call, mock=mock)
+    replies = session(request(2, "tools/list"), call, mock=mock, model=model)
     schema = replies[2]["result"]["tools"][0]["outputSchema"]["oneOf"][0]
     result = replies[3]["result"]
     assert not result["isError"]
@@ -215,6 +171,7 @@ with patch.object(ollama, "_request", side_effect=request) as transport:
         == schema["properties"]["observation"]["properties"].keys()
     )
     assert body["proposal"]["findings"] == ["Blue"]
+    assert body["observation"]["model"] == expected_model
     assert body["observation"]["loaded_model_digest"] == DIGEST
     assert json.loads(result["content"][0]["text"]) == body
 

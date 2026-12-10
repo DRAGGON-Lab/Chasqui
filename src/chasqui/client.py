@@ -146,7 +146,9 @@ def main():
         "--model-digest", required=True, help="Expected installed model SHA-256."
     )
     parser.add_argument(
-        "--model", default=ollama.MODEL, help="Installed local model name:tag."
+        "--model",
+        default=ollama.MODEL,
+        help=f"Installed local model name:tag (default: {ollama.MODEL}).",
     )
     parser.add_argument(
         "--evidence",
@@ -157,10 +159,7 @@ def main():
     if not contracts.SHA256_PATTERN.fullmatch(options.model_digest):
         parser.error("--model-digest must be 64 lowercase hexadecimal characters.")
     try:
-        raw = sys.stdin.buffer.read(MESSAGE_LIMIT + 1)
-        if len(raw) > MESSAGE_LIMIT:
-            raise ValueError("Request too large")
-        arguments = contracts.json_object(raw)
+        arguments = contracts.read_json_object(sys.stdin.buffer, MESSAGE_LIMIT)
         result = asyncio.run(
             delegate(arguments, options.model_digest, model=options.model)
         )

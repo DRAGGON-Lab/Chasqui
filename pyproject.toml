@@ -5,7 +5,7 @@ build-backend = "uv_build"
 [project]
 name = "chasqui"
 version = "0.1.0"
-description = "Foundation package for the Chasqui agent execution runtime"
+description = "Local model delegation, team workflows, and evidence verification"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 license = "MIT"

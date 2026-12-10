@@ -1,7 +1,6 @@
 """Map a local Chasqui check to ANDES v1 evidence and verify it offline."""
 
 import argparse
-import hashlib
 import json
 import os
 import platform
@@ -29,10 +28,6 @@ def _encode(value):
     )
 
 
-def _digest(raw):
-    return hashlib.sha256(raw).hexdigest()
-
-
 def _read(path, limit=RECORD_LIMIT):
     with path.open("rb") as stream:
         raw = stream.read(limit + 1)
@@ -45,20 +40,29 @@ def _read(path, limit=RECORD_LIMIT):
 
 def input_identity(evidence, criteria):
     inputs = {
-        "chasqui-criteria": _digest(criteria),
-        "chasqui-evidence": _digest(evidence),
+        "chasqui-criteria": contracts.sha256_hex(criteria),
+        "chasqui-evidence": contracts.sha256_hex(evidence),
     }
     inventory = [
         {"path": key, "sha256": digest} for key, digest in sorted(inputs.items())
     ]
     return {
         "inputs": inputs,
-        "source": {"kind": "snapshot", "snapshot_sha256": _digest(_encode(inventory))},
+        "source": {
+            "kind": "snapshot",
+            "snapshot_sha256": contracts.sha256_hex(_encode(inventory)),
+        },
     }
 
 
 def _outputs(report):
-    return [{"id": "chasqui-report", "type": "artifact", "sha256": _digest(report)}]
+    return [
+        {
+            "id": "chasqui-report",
+            "type": "artifact",
+            "sha256": contracts.sha256_hex(report),
+        }
+    ]
 
 
 def _observation(contract, contract_digest, check_id, evidence, criteria):
@@ -102,8 +106,10 @@ def _observation(contract, contract_digest, check_id, evidence, criteria):
             "machine": platform.machine(),
             "tools": tools,
             "andes_revision": ANDES_REVISION,
-            "verifier_sha256": _digest(Path(verify.__file__).read_bytes()),
-            "contracts_sha256": _digest(Path(contracts.__file__).read_bytes()),
+            "verifier_sha256": contracts.sha256_hex(Path(verify.__file__).read_bytes()),
+            "contracts_sha256": contracts.sha256_hex(
+                Path(contracts.__file__).read_bytes()
+            ),
         }
     )
     attempt = _encode({**bound, "kind": "attempt", "owner": contract["owner"]})
@@ -112,7 +118,7 @@ def _observation(contract, contract_digest, check_id, evidence, criteria):
         {
             **bound,
             "kind": "evidence_receipt",
-            "attempt_sha256": _digest(attempt),
+            "attempt_sha256": contracts.sha256_hex(attempt),
             "check_id": check_id,
             "criteria": matches,
             "evidence_type": "measurement",
@@ -120,7 +126,10 @@ def _observation(contract, contract_digest, check_id, evidence, criteria):
             "producer": PRODUCER,
             "observed_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
             "method": METHOD,
-            "environment": {"sha256": _digest(environment), "tools": tools},
+            "environment": {
+                "sha256": contracts.sha256_hex(environment),
+                "tools": tools,
+            },
             "outputs": _outputs(report_bytes),
             "limitations": [
                 "Exact matching applies only to the selected fixture findings."
@@ -143,10 +152,10 @@ def _verified_bundle(path):
     record = contracts.json_object(receipt)
     env = record.get("environment")
     if (
-        record.get("attempt_sha256") != _digest(attempt)
+        record.get("attempt_sha256") != contracts.sha256_hex(attempt)
         or record.get("outputs") != _outputs(report)
         or not isinstance(env, dict)
-        or env.get("sha256") != _digest(environment)
+        or env.get("sha256") != contracts.sha256_hex(environment)
     ):
         raise contracts.DelegationError(
             "artifact_digest_mismatch",
@@ -280,7 +289,7 @@ def _validator(checkout, python):
 
 def _observe(options, evidence, criteria, validate):
     raw_contract = _read(options.contract)
-    contract_digest = _digest(raw_contract)
+    contract_digest = contracts.sha256_hex(raw_contract)
     if contract_digest != options.contract_sha256:
         raise contracts.DelegationError(
             "contract_digest_mismatch", "The task contract did not match its pin."
@@ -313,17 +322,17 @@ def _observe(options, evidence, criteria, validate):
         raise
     return {
         "bundle": str(path),
-        "sha256": {name: _digest(raw) for name, raw in bundle.items()},
+        "sha256": {name: contracts.sha256_hex(raw) for name, raw in bundle.items()},
         "outcome": contracts.json_object(bundle["receipt.json"])["outcome"],
     }
 
 
 def _verify_selection(validate, records, context, *, observatory=None, approval=None):
-    selection = _digest(
+    selection = contracts.sha256_hex(
         _encode(
             {
-                "context_sha256": _digest(context),
-                "records_sha256": sorted(_digest(raw) for raw in records),
+                "context_sha256": contracts.sha256_hex(context),
+                "records_sha256": sorted(contracts.sha256_hex(raw) for raw in records),
             }
         )
     )

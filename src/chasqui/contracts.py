@@ -26,7 +26,7 @@ def _closed_object(properties):
 
 REQUEST_SCHEMA = {
     "$id": "urn:chasqui:delegate:request:0.1",
-    "description": "A nonblank objective and context, together at most 4,096 UTF-8 bytes.",
+    "description": f"A nonblank objective and context, together at most {INPUT_BYTES:,} UTF-8 bytes.",
     **_closed_object(
         {
             "objective": {
@@ -118,6 +118,13 @@ def json_object(raw):
     return result
 
 
+def read_json_object(stream, limit):
+    raw = stream.read(limit + 1)
+    if len(raw) > limit:
+        raise ValueError("JSON document exceeds its byte limit")
+    return json_object(raw)
+
+
 def validate_request(arguments):
     if (
         not isinstance(arguments, dict)
@@ -131,11 +138,13 @@ def validate_request(arguments):
         or len(objective) > OBJECTIVE_LIMIT
     ):
         raise DelegationError(
-            "invalid_request", "Supply a nonempty objective up to 512 characters."
+            "invalid_request",
+            f"Supply a nonempty objective up to {OBJECTIVE_LIMIT} characters.",
         )
     if not isinstance(context, str) or len(context) > CONTEXT_LIMIT:
         raise DelegationError(
-            "invalid_request", "Supply context as text up to 2,048 characters."
+            "invalid_request",
+            f"Supply context as text up to {CONTEXT_LIMIT:,} characters.",
         )
     try:
         if len(objective.encode()) + len(context.encode()) <= INPUT_BYTES:
@@ -143,14 +152,27 @@ def validate_request(arguments):
     except UnicodeError:
         pass
     raise DelegationError(
-        "invalid_request", "Objective and context must fit in 4,096 UTF-8 bytes."
+        "invalid_request",
+        f"Objective and context must fit in {INPUT_BYTES:,} UTF-8 bytes.",
     )
 
 
 def parse_proposal(content):
     try:
         proposal = json_object(content)
-        if proposal.keys() != PROPOSAL_SCHEMA["properties"].keys():
+    except (TypeError, ValueError, RecursionError) as error:
+        raise DelegationError(
+            "invalid_response", "Ollama returned an invalid proposal."
+        ) from error
+    return _validate_proposal(proposal)
+
+
+def _validate_proposal(proposal):
+    try:
+        if (
+            not isinstance(proposal, dict)
+            or proposal.keys() != PROPOSAL_SCHEMA["properties"].keys()
+        ):
             raise ValueError("Unexpected proposal fields")
         summary = proposal["summary"]
         if (
@@ -171,7 +193,7 @@ def parse_proposal(content):
             ):
                 raise ValueError("Invalid proposal list")
         json.dumps(proposal, ensure_ascii=False).encode("utf-8")
-    except (TypeError, ValueError, RecursionError) as error:
+    except ValueError as error:
         raise DelegationError(
             "invalid_response", "Ollama returned an invalid proposal."
         ) from error
@@ -206,8 +228,12 @@ def validate_result(body, *, failed=False):
         or not SHA256_PATTERN.fullmatch(observation["loaded_model_digest"])
     ):
         raise invalid
-    parse_proposal(json.dumps(body["proposal"]))
+    _validate_proposal(body["proposal"])
     return body
+
+
+def sha256_hex(raw):
+    return hashlib.sha256(raw).hexdigest()
 
 
 def request_sha256(arguments):
@@ -215,4 +241,4 @@ def request_sha256(arguments):
     encoded = json.dumps(arguments, sort_keys=True, separators=(",", ":")).encode(
         "ascii"
     )
-    return hashlib.sha256(encoded).hexdigest()
+    return sha256_hex(encoded)

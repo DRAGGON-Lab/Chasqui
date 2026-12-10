@@ -97,7 +97,6 @@ def _check_digest(response, model, expected, *, loaded):
         raise DelegationError(
             "locality_unverified", "Ollama reported a remote-backed model."
         )
-    return expected
 
 
 def _proposal(response, local_model):
@@ -167,7 +166,7 @@ def delegate(arguments, expected_digest, *, model=MODEL):
         deadline=deadline,
     )
     proposal = _proposal(response, local_model)
-    loaded_digest = _check_digest(
+    _check_digest(
         _request("/api/ps", limit=METADATA_BYTES, deadline=deadline),
         model,
         expected_digest,
@@ -178,7 +177,7 @@ def delegate(arguments, expected_digest, *, model=MODEL):
         "observation": {
             "attempt_id": uuid.uuid4().hex,
             "model": model,
-            "loaded_model_digest": loaded_digest,
+            "loaded_model_digest": expected_digest,
             "ollama_version": version,
             "elapsed_ms": round((time.monotonic() - started) * 1000),
         },
