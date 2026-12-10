@@ -16,7 +16,7 @@ Cloud reasoning is valuable for ambiguous engineering and scientific decisions, 
 
 ## M0 success
 
-A public-safe documentation baseline, reviewed ADRs, minimal runnable Python package, locked tooling, offline hosted CI and explicit native readiness evidence. No agent runtime is implemented in M0.
+A public-safe documentation baseline, reviewed ADRs, minimal runnable Python package, locked tooling, offline hosted CI and explicit native readiness evidence. The maintainer authorized one early integration spike under [ADR-005](docs/decisions/ADR-005.md), using a local stdio MCP server to request a proposal from one Ollama model. The spike has its own evidence and review requirements. See the [M0 closeout record](docs/evidence/m0-closeout.md).
 
 ## M1 user story
 
@@ -28,7 +28,7 @@ M1 acceptance: offline tests pass for request validation, response validation, u
 
 ## Non-goals through M1
 
-No multi-agent execution, persistent memory, scheduler, autonomous missions, arbitrary shell, model-driven source edits, GitHub operations, MCP, GUI, cloud fallback, fine-tuning, instrument control or production service. No replacement of ANDES orientation, lifecycle, evidence verification or Observatory. No public real research data, private transcripts or protected test sets.
+MCP scope through M1 is limited to the single local inference-only `delegate` integration authorized by ADR-005. The Goldfish has no MCP client or callable tools. No multi-agent execution, persistent memory, scheduler, autonomous missions, arbitrary shell, model-driven source edits, GitHub operations, GUI, cloud fallback, fine-tuning, instrument control or production service. No replacement of ANDES orientation, lifecycle, evidence verification or Observatory. No public real research data, private transcripts or protected test sets.
 
 ## Later research questions
 

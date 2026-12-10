@@ -15,6 +15,8 @@ Pull work: Backlog -> Ready -> In progress -> Independent review -> Verified -> 
 
 All future milestones are proposals, not permission grants. Governance applies from M0; M6 means runtime interoperability, not first adoption of ANDES.
 
+[ADR-005](docs/decisions/ADR-005.md) authorized one local stdio delegation spike ahead of M3. Its [smoke evidence](docs/evidence/mcp-smoke.md) covers one synthetic delegation. The [M0 closeout record](docs/evidence/m0-closeout.md) tracks exact-revision evidence and the remaining approval gates.
+
 ## Definition of Ready
 
 Explicitly authorized objective, scope, owner/reviewer, baseline and applicable ADRs, rigour, frozen acceptance and evidence, dependencies cleared (or explicit discovery), protected inputs/rights and public classification.

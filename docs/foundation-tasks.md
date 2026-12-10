@@ -4,7 +4,7 @@ Status: drafts for pull-based delivery, not created GitHub issues or execution g
 
 ## EPIC-M0 — Repository foundation (L2)
 
-Motivation: establish reviewed architecture, reproducible development and public safety before inference. Children M0-01–05, executed in order. One active implementation item. Exit requires all children evidenced, independent review and human acceptance. No agent implementation.
+Motivation: establish reviewed architecture, reproducible development and public safety before inference. Children M0-01–05, executed in order. One active implementation item. Exit requires all children evidenced, independent review and human acceptance. [ADR-005](decisions/ADR-005.md) records the separately authorized early local MCP integration spike.
 
 ### M0-01 — Review and accept bootstrap baseline (documentation, L2)
 
@@ -29,6 +29,8 @@ Acceptance requires observed local inference at the selected identity. Record fa
 ### M0-05 — Independent foundation closeout (review, L2; dependency M0-04)
 
 Verify exact revision, locked package, hosted checks, native smoke receipt, accepted ADRs and public safety. Preserve six ANDES quality dimensions with explicit not_run/not_applicable and rationale; record distinct reviewer and maintainer acceptance. Document blockers and next approved task; no M1 implementation, release or protected merge. Acceptance: no hard-gate failures, exact evidence links and human acceptance; otherwise remain blocked.
+
+See the [draft closeout record](evidence/m0-closeout.md) for the hosted and native revisions and the open acceptance gates.
 
 ### Optional follow-up — Automated public-content pattern check (security, L2)
 
