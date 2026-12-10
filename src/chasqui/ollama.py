@@ -10,15 +10,16 @@ from chasqui.contracts import (
     DelegationError,
     json_object,
     parse_proposal,
+    validate_model,
     validate_request,
 )
 
 MODEL = "qwen3.6:35b-mlx"
-LOCAL_MODEL = f"{MODEL}:local"
 OLLAMA_VERSION = "0.40.21"
 RESPONSE_BYTES = 64 * 1024
 METADATA_BYTES = 256 * 1024
 TIMEOUT = 120
+KEEP_ALIVE_SECONDS = 30
 
 
 def _request(path, *, payload=None, limit, deadline):
@@ -61,26 +62,35 @@ def _request(path, *, payload=None, limit, deadline):
         ) from error
 
 
-def _check_digest(response, expected, *, loaded):
-    endpoint = "/api/ps" if loaded else "/api/tags"
+def _models(response):
     models = response.get("models")
     if not isinstance(models, list) or not all(
-        isinstance(item, dict) for item in models
+        isinstance(item, dict) and isinstance(item.get("name"), str) for item in models
     ):
         raise DelegationError(
             "invalid_response", "Ollama returned an invalid model listing."
         )
-    matches = [item for item in models if item.get("name") == MODEL]
+    return models
+
+
+def loaded_models():
+    response = _request("/api/ps", limit=METADATA_BYTES, deadline=time.monotonic() + 3)
+    return {item["name"] for item in _models(response)}
+
+
+def _check_digest(response, model, expected, *, loaded):
+    endpoint = "/api/ps" if loaded else "/api/tags"
+    matches = [item for item in _models(response) if item["name"] == model]
     if not matches:
         code = "model_identity_mismatch" if loaded else "model_unavailable"
-        raise DelegationError(code, f"Ollama {endpoint} did not list {MODEL}.")
+        raise DelegationError(code, f"Ollama {endpoint} did not list {model}.")
     if len(matches) != 1 or matches[0].get("digest") not in (
         expected,
         f"sha256:{expected}",
     ):
         raise DelegationError(
             "model_identity_mismatch",
-            f"Ollama {endpoint} did not confirm the pinned digest for {MODEL}. "
+            f"Ollama {endpoint} did not confirm the pinned digest for {model}. "
             "Compare the running server's /api/tags digest with --model-digest.",
         )
     if matches[0].get("remote_model") or matches[0].get("remote_host"):
@@ -90,10 +100,10 @@ def _check_digest(response, expected, *, loaded):
     return expected
 
 
-def _proposal(response):
+def _proposal(response, local_model):
     message = response.get("message")
     if (
-        response.get("model") != LOCAL_MODEL
+        response.get("model") != local_model
         or response.get("done") is not True
         or response.get("done_reason") != "stop"
         or not isinstance(message, dict)
@@ -106,8 +116,10 @@ def _proposal(response):
     return parse_proposal(message.get("content"))
 
 
-def delegate(arguments, expected_digest):
+def delegate(arguments, expected_digest, *, model=MODEL):
     validate_request(arguments)
+    validate_model(model)
+    local_model = f"{model}:local"
     started = time.monotonic()
     deadline = started + TIMEOUT
     status = _request("/api/status", limit=METADATA_BYTES, deadline=deadline)
@@ -125,13 +137,14 @@ def delegate(arguments, expected_digest):
         )
     _check_digest(
         _request("/api/tags", limit=METADATA_BYTES, deadline=deadline),
+        model,
         expected_digest,
         loaded=False,
     )
     response = _request(
         "/api/chat",
         payload={
-            "model": LOCAL_MODEL,
+            "model": local_model,
             "messages": [
                 {
                     "role": "system",
@@ -147,15 +160,16 @@ def delegate(arguments, expected_digest):
             "think": False,
             "truncate": False,
             "shift": False,
-            "keep_alive": "30s",
+            "keep_alive": f"{KEEP_ALIVE_SECONDS}s",
             "options": {"num_ctx": 8192, "num_predict": 1024},
         },
         limit=RESPONSE_BYTES,
         deadline=deadline,
     )
-    proposal = _proposal(response)
+    proposal = _proposal(response, local_model)
     loaded_digest = _check_digest(
         _request("/api/ps", limit=METADATA_BYTES, deadline=deadline),
+        model,
         expected_digest,
         loaded=True,
     )
@@ -163,7 +177,7 @@ def delegate(arguments, expected_digest):
         "proposal": proposal,
         "observation": {
             "attempt_id": uuid.uuid4().hex,
-            "model": MODEL,
+            "model": model,
             "loaded_model_digest": loaded_digest,
             "ollama_version": version,
             "elapsed_ms": round((time.monotonic() - started) * 1000),

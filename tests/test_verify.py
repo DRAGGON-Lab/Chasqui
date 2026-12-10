@@ -93,7 +93,7 @@ def test_producer_preserves_default_output_and_binds_evidence(
 
     record, criteria = artifacts
 
-    async def delegate(request, digest):
+    async def delegate(request, digest, *, model):
         assert request == criteria["request"]
         assert digest == MODEL
         return record["result"]

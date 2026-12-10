@@ -15,10 +15,12 @@ def request(identifier, method, **params):
     return {"jsonrpc": "2.0", "id": identifier, "method": method, "params": params}
 
 
-def session(*requests, mock=None, protocol_version="2025-11-25"):
+def session(*requests, mock=None, protocol_version="2025-11-25", model=None):
     command = [sys.executable, "-m", "chasqui.mcp"]
     if mock is not None:
         command = [sys.executable, "-c", mock]
+    if model is not None:
+        command.extend(["--model", model])
     messages = [
         request(
             1,
@@ -60,6 +62,47 @@ def test_discovers_one_tool_and_rejects_extra_arguments_before_inference():
     assert replies[3]["result"]["isError"] is True
     assert replies[3]["result"]["structuredContent"]["code"] == "invalid_request"
     assert replies[4]["error"]["code"] == -32602
+
+
+def test_operator_can_pin_a_different_installed_model():
+    mock = """
+from chasqui import mcp, ollama
+from unittest.mock import patch
+
+target = "mimo-v2.6:9b"
+local_target = f"{target}:local"
+
+def request(path, *, payload=None, limit, deadline):
+    if path == "/api/status":
+        return {"cloud": {"disabled": True}}
+    if path == "/api/version":
+        return {"version": "0.40.21"}
+    if path in ("/api/tags", "/api/ps"):
+        return {"models": [
+            {"name": ollama.MODEL, "digest": "b" * 64},
+            {"name": target, "digest": "a" * 64},
+        ]}
+    assert path == "/api/chat"
+    assert payload["model"] == local_target
+    assert "tools" not in payload
+    return {
+        "model": local_target, "done": True, "done_reason": "stop",
+        "message": {
+            "role": "assistant", "content": '{"summary":"ok","findings":[],"limitations":[]}'
+        }
+    }
+
+with patch.object(ollama, "_request", side_effect=request):
+    mcp.main()
+"""
+    replies = session(
+        request(2, "tools/call", name="delegate", arguments=ARGUMENTS),
+        mock=mock,
+        model="mimo-v2.6:9b",
+    )
+    body = replies[2]["result"]["structuredContent"]
+    assert body["observation"]["model"] == "mimo-v2.6:9b"
+    assert body["observation"]["loaded_model_digest"] == DIGEST
 
 
 @pytest.mark.parametrize("version", ["2025-11-25", "2025-06-18", "2025-03-26"])
@@ -145,7 +188,7 @@ def request(path, *, payload=None, limit, deadline):
     assert task["context"] == "The widget must be blue."
     proposal = {"summary": "Widget requirement", "findings": ["Blue"], "limitations": []}
     return {
-        "model": ollama.LOCAL_MODEL,
+        "model": f"{ollama.MODEL}:local",
         "done": True,
         "done_reason": "stop",
         "message": {"role": "assistant", "content": json.dumps(proposal)},
@@ -255,7 +298,7 @@ def test_discards_bad_inference_results(
         "/api/version": {"version": "0.40.21"},
         "/api/tags": {"models": [{"name": ollama.MODEL, "digest": DIGEST}]},
         "/api/chat": {
-            "model": ollama.LOCAL_MODEL,
+            "model": f"{ollama.MODEL}:local",
             "done": True,
             "done_reason": "stop",
             "message": {

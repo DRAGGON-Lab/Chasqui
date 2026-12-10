@@ -15,6 +15,7 @@ dependencies = []
 [project.scripts]
 chasqui-delegate = "chasqui.client:main"
 chasqui-mcp = "chasqui.mcp:main"
+chasqui-team = "chasqui.team:main"
 chasqui-verify = "chasqui.verify:main"
 
 [dependency-groups]

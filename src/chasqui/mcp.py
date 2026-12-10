@@ -2,7 +2,6 @@
 
 import argparse
 import json
-import re
 import signal
 import sys
 
@@ -28,10 +27,10 @@ def _reply(identifier, *, result=None, error=None):
     print(json.dumps(response, allow_nan=False), flush=True)
 
 
-def _call(arguments, digest, version):
+def _call(arguments, digest, version, model):
     try:
         signal.setitimer(signal.ITIMER_REAL, ollama.TIMEOUT)
-        body = ollama.delegate(arguments, digest)
+        body = ollama.delegate(arguments, digest, model=model)
         failed = False
     except contracts.DelegationError as error:
         body = {"code": error.code, "message": str(error)}
@@ -47,7 +46,7 @@ def _call(arguments, digest, version):
     return result
 
 
-def _serve(digest):
+def _serve(digest, model):
     version = None
     ready = False
     while raw := sys.stdin.buffer.readline(MESSAGE_LIMIT + 1):
@@ -113,7 +112,8 @@ def _serve(digest):
                 _reply(identifier, error=(-32602, "Unknown tool."))
             else:
                 _reply(
-                    identifier, result=_call(params.get("arguments"), digest, version)
+                    identifier,
+                    result=_call(params.get("arguments"), digest, version, model),
                 )
         else:
             _reply(identifier, error=(-32601, "Method not supported."))
@@ -128,13 +128,20 @@ def main():
     parser.add_argument(
         "--model-digest", required=True, help="Expected installed model SHA-256."
     )
-    digest = parser.parse_args().model_digest
-    if not re.fullmatch(r"[0-9a-f]{64}", digest):
+    parser.add_argument(
+        "--model", default=ollama.MODEL, help="Installed local model name:tag."
+    )
+    options = parser.parse_args()
+    if not contracts.SHA256_PATTERN.fullmatch(options.model_digest):
         parser.error("--model-digest must be 64 lowercase hexadecimal characters.")
+    try:
+        contracts.validate_model(options.model)
+    except contracts.DelegationError as error:
+        parser.error(str(error))
     if not hasattr(signal, "setitimer"):
         parser.error("The MCP server requires POSIX interval timers.")
     signal.signal(signal.SIGALRM, _deadline_expired)
-    _serve(digest)
+    _serve(options.model_digest, options.model)
 
 
 if __name__ == "__main__":

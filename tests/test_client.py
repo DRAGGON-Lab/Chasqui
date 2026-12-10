@@ -61,7 +61,7 @@ body = {
     "proposal": {"summary": "Requirement", "findings": ["Blue"], "limitations": []},
     "observation": {
         "attempt_id": "b" * 32,
-        "model": "synthetic-model",
+        "model": sys.argv[2],
         "loaded_model_digest": ("c" if mode == "wrong_digest" else "a") * 64,
         "ollama_version": "synthetic",
         "elapsed_ms": True if mode == "bad_observation" else 12,
@@ -95,13 +95,14 @@ def test_one_shot_client_validates_stdio_and_reaps_worker(monkeypatch, mode, cod
     async def check():
         processes = []
 
-        async def start(digest):
+        async def start(digest, model):
             assert digest == DIGEST
             process = await asyncio.create_subprocess_exec(
                 sys.executable,
                 "-c",
                 FAKE_SERVER,
                 mode,
+                model,
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL,

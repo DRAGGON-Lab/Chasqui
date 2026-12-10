@@ -6,18 +6,20 @@ import json
 import sys
 from contextlib import suppress
 
-from chasqui import __version__, contracts
+from chasqui import __version__, contracts, ollama
 from chasqui.mcp import MESSAGE_LIMIT
 
 PROTOCOL = "2025-11-25"
 CLIENT_TIMEOUT = 130
 
 
-async def _start_server(digest):
+async def _start_server(digest, model):
     return await asyncio.create_subprocess_exec(
         sys.executable,
         "-m",
         "chasqui.mcp",
+        "--model",
+        model,
         "--model-digest",
         digest,
         stdin=asyncio.subprocess.PIPE,
@@ -72,9 +74,10 @@ def _validate_tool(listed):
         )
 
 
-async def delegate(arguments, digest, *, timeout=CLIENT_TIMEOUT):
+async def delegate(arguments, digest, *, model=ollama.MODEL, timeout=CLIENT_TIMEOUT):
     """Return a checked proposal and observation from one local MCP invocation."""
     contracts.validate_request(arguments)
+    contracts.validate_model(model)
     if not isinstance(digest, str) or not contracts.SHA256_PATTERN.fullmatch(digest):
         raise contracts.DelegationError(
             "invalid_request",
@@ -83,7 +86,7 @@ async def delegate(arguments, digest, *, timeout=CLIENT_TIMEOUT):
     process = None
     try:
         async with asyncio.timeout(timeout):
-            process = await _start_server(digest)
+            process = await _start_server(digest, model)
             initialized = await _request(
                 process,
                 1,
@@ -117,6 +120,10 @@ async def delegate(arguments, digest, *, timeout=CLIENT_TIMEOUT):
                 raise contracts.DelegationError(
                     "invalid_response", "Chasqui reported an unexpected model digest."
                 )
+            if body["observation"]["model"] != model:
+                raise contracts.DelegationError(
+                    "invalid_response", "Chasqui reported an unexpected model tag."
+                )
             return body
     except TimeoutError as error:
         raise contracts.DelegationError(
@@ -139,6 +146,9 @@ def main():
         "--model-digest", required=True, help="Expected installed model SHA-256."
     )
     parser.add_argument(
+        "--model", default=ollama.MODEL, help="Installed local model name:tag."
+    )
+    parser.add_argument(
         "--evidence",
         action="store_true",
         help="Emit a task-bound record for chasqui-verify.",
@@ -151,7 +161,9 @@ def main():
         if len(raw) > MESSAGE_LIMIT:
             raise ValueError("Request too large")
         arguments = contracts.json_object(raw)
-        result = asyncio.run(delegate(arguments, options.model_digest))
+        result = asyncio.run(
+            delegate(arguments, options.model_digest, model=options.model)
+        )
     except (TypeError, ValueError, RecursionError):
         print(
             json.dumps(

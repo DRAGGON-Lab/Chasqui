@@ -12,6 +12,7 @@ ITEM_LIMIT = 512
 LIST_LIMIT = 8
 VERIFICATION_VERSION = "0.1"
 SHA256_PATTERN = re.compile(r"[0-9a-f]{64}")
+MODEL_TAG_PATTERN = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}:[a-z0-9][a-z0-9._-]{0,63}")
 
 
 def _closed_object(properties):
@@ -84,6 +85,15 @@ class DelegationError(Exception):
     def __init__(self, code, message):
         super().__init__(message)
         self.code = code
+
+
+def validate_model(model):
+    if (
+        not isinstance(model, str)
+        or not MODEL_TAG_PATTERN.fullmatch(model)
+        or model.endswith(":cloud")
+    ):
+        raise DelegationError("invalid_request", "Supply a local model as name:tag.")
 
 
 def _object(pairs):
