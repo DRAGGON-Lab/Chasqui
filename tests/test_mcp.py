@@ -15,7 +15,7 @@ def request(identifier, method, **params):
     return {"jsonrpc": "2.0", "id": identifier, "method": method, "params": params}
 
 
-def session(*requests, mock=None):
+def session(*requests, mock=None, protocol_version="2025-11-25"):
     command = [sys.executable, "-m", "chasqui.mcp"]
     if mock is not None:
         command = [sys.executable, "-c", mock]
@@ -23,7 +23,7 @@ def session(*requests, mock=None):
         request(
             1,
             "initialize",
-            protocolVersion="2025-11-25",
+            protocolVersion=protocol_version,
             clientInfo={"name": "test", "version": "1.0"},
             capabilities={},
         ),
@@ -62,6 +62,67 @@ def test_discovers_one_tool_and_rejects_extra_arguments_before_inference():
     assert replies[4]["error"]["code"] == -32602
 
 
+@pytest.mark.parametrize("version", ["2025-11-25", "2025-06-18", "2025-03-26"])
+def test_advertises_delegation_contract_and_preserves_legacy_results(version):
+    replies = session(
+        request(2, "tools/list"),
+        request(3, "tools/call", name="delegate", arguments={**ARGUMENTS, "extra": 0}),
+        protocol_version=version,
+    )
+    tool = replies[2]["result"]["tools"][0]
+    result = replies[3]["result"]
+    assert tool["inputSchema"]["$id"] == "urn:chasqui:delegate:request:0.1"
+    assert result["isError"] is True
+    failure = json.loads(result["content"][0]["text"])
+    assert failure["code"] == "invalid_request"
+    if version == "2025-03-26":
+        assert "outputSchema" not in tool
+        assert "structuredContent" not in result
+    else:
+        schema = tool["outputSchema"]
+        assert schema["$id"] == "urn:chasqui:delegate:result:0.1"
+        assert schema["type"] == "object"
+        assert [set(shape["required"]) for shape in schema["oneOf"]] == [
+            {"proposal", "observation"},
+            {"code", "message"},
+        ]
+        assert result["structuredContent"] == failure
+
+
+def test_enforces_text_limits_before_contacting_provider():
+    mock = """
+from chasqui import mcp, ollama
+from unittest.mock import patch
+
+failure = ollama.DelegationError("unavailable", "test transport")
+with patch.object(ollama, "_request", side_effect=failure) as transport:
+    mcp.main()
+    assert transport.call_count == 1
+    assert transport.call_args.args == ("/api/status",)
+"""
+    bad_inputs = [
+        {"objective": " \t", "context": ""},
+        {"objective": "Review", "context": 1},
+        {"objective": "x" * 513, "context": ""},
+        {"objective": "Review", "context": "x" * 2049},
+        {"objective": "x", "context": "🚀" * 1024},
+        {"objective": "Review", "context": "\ud800"},
+    ]
+    calls = [
+        request(index, "tools/call", name="delegate", arguments=arguments)
+        for index, arguments in enumerate(bad_inputs, start=2)
+    ]
+    at_limit = {"objective": "xxxx", "context": "é" * 2046}
+    limit_id = len(calls) + 2
+    calls.append(request(limit_id, "tools/call", name="delegate", arguments=at_limit))
+    replies = session(*calls, mock=mock)
+    for index in range(2, 2 + len(bad_inputs)):
+        result = replies[index]["result"]
+        assert result["isError"] is True
+        assert result["structuredContent"]["code"] == "invalid_request"
+    assert replies[limit_id]["result"]["structuredContent"]["code"] == "unavailable"
+
+
 def test_delegates_once_and_returns_structured_proposal():
     mock = """
 from chasqui import mcp, ollama
@@ -96,10 +157,20 @@ with patch.object(ollama, "_request", side_effect=request) as transport:
         "/api/status", "/api/version", "/api/tags", "/api/chat", "/api/ps"
     ]
 """
-    call = request(2, "tools/call", name="delegate", arguments=ARGUMENTS)
-    result = session(call, mock=mock)[2]["result"]
+    call = request(3, "tools/call", name="delegate", arguments=ARGUMENTS)
+    replies = session(request(2, "tools/list"), call, mock=mock)
+    schema = replies[2]["result"]["tools"][0]["outputSchema"]["oneOf"][0]
+    result = replies[3]["result"]
     assert not result["isError"]
     body = result["structuredContent"]
+    assert body.keys() == schema["properties"].keys()
+    assert (
+        body["proposal"].keys() == schema["properties"]["proposal"]["properties"].keys()
+    )
+    assert (
+        body["observation"].keys()
+        == schema["properties"]["observation"]["properties"].keys()
+    )
     assert body["proposal"]["findings"] == ["Blue"]
     assert body["observation"]["loaded_model_digest"] == DIGEST
     assert json.loads(result["content"][0]["text"]) == body
@@ -142,6 +213,18 @@ def test_blocks_inference_when_preflight_fails(
     ("content", "tool_calls", "loaded_digest", "failure"),
     [
         ("not JSON", None, DIGEST, "invalid_response"),
+        (
+            '{"summary":"ok","findings":[],"limitations":[],"extra":0}',
+            None,
+            DIGEST,
+            "invalid_response",
+        ),
+        (
+            '{"summary":"ok","findings":[1],"limitations":[]}',
+            None,
+            DIGEST,
+            "invalid_response",
+        ),
         (
             r'{"summary":"\ud800","findings":[],"limitations":[]}',
             None,

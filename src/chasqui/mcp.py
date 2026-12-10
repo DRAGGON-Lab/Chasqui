@@ -6,26 +6,15 @@ import re
 import signal
 import sys
 
-from chasqui import __version__, ollama
+from chasqui import __version__, contracts, ollama
 
 PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")
+TEXT_ONLY_VERSION = "2025-03-26"
 MESSAGE_LIMIT = 64 * 1024
 TOOL = {
     "name": "delegate",
     "description": "Ask one local Goldfish for a proposal using only the supplied task text.",
-    "inputSchema": {
-        "type": "object",
-        "properties": {
-            "objective": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": ollama.OBJECTIVE_LIMIT,
-            },
-            "context": {"type": "string", "maxLength": ollama.CONTEXT_LIMIT},
-        },
-        "required": ["objective", "context"],
-        "additionalProperties": False,
-    },
+    "inputSchema": contracts.REQUEST_SCHEMA,
 }
 
 
@@ -44,7 +33,7 @@ def _call(arguments, digest, version):
         signal.setitimer(signal.ITIMER_REAL, ollama.TIMEOUT)
         body = ollama.delegate(arguments, digest)
         failed = False
-    except ollama.DelegationError as error:
+    except contracts.DelegationError as error:
         body = {"code": error.code, "message": str(error)}
         failed = True
     finally:
@@ -53,7 +42,7 @@ def _call(arguments, digest, version):
         "content": [{"type": "text", "text": json.dumps(body)}],
         "isError": failed,
     }
-    if version != "2025-03-26":
+    if version != TEXT_ONLY_VERSION:
         result["structuredContent"] = body
     return result
 
@@ -66,7 +55,7 @@ def _serve(digest):
             _reply(None, error=(-32600, "Message too large."))
             return
         try:
-            request = ollama.json_object(raw)
+            request = contracts.json_object(raw)
         except TypeError:
             _reply(None, error=(-32600, "Invalid JSON-RPC request."))
             continue
@@ -115,7 +104,10 @@ def _serve(digest):
         elif not ready:
             _reply(identifier, error=(-32002, "Initialize the MCP session first."))
         elif method == "tools/list":
-            _reply(identifier, result={"tools": [TOOL]})
+            tool = TOOL
+            if version != TEXT_ONLY_VERSION:
+                tool = {**TOOL, "outputSchema": contracts.RESULT_SCHEMA}
+            _reply(identifier, result={"tools": [tool]})
         elif method == "tools/call":
             if params.get("name") != TOOL["name"]:
                 _reply(identifier, error=(-32602, "Unknown tool."))
@@ -128,7 +120,7 @@ def _serve(digest):
 
 
 def _deadline_expired(_signum, _frame):
-    raise ollama.DelegationError("timeout", "The Ollama request timed out.")
+    raise contracts.DelegationError("timeout", "The Ollama request timed out.")
 
 
 def main():

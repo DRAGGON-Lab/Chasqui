@@ -5,62 +5,20 @@ import json
 import time
 import uuid
 
+from chasqui.contracts import (
+    PROPOSAL_SCHEMA,
+    DelegationError,
+    json_object,
+    parse_proposal,
+    validate_request,
+)
+
 MODEL = "qwen3.6:35b-mlx"
 LOCAL_MODEL = f"{MODEL}:local"
 OLLAMA_VERSION = "0.40.21"
-OBJECTIVE_LIMIT = 512
-CONTEXT_LIMIT = 2048
-INPUT_BYTES = 4096
 RESPONSE_BYTES = 64 * 1024
 METADATA_BYTES = 256 * 1024
 TIMEOUT = 120
-
-PROPOSAL_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "summary": {"type": "string", "minLength": 1, "maxLength": 1024},
-        "findings": {
-            "type": "array",
-            "maxItems": 8,
-            "items": {"type": "string", "maxLength": 512},
-        },
-        "limitations": {
-            "type": "array",
-            "maxItems": 8,
-            "items": {"type": "string", "maxLength": 512},
-        },
-    },
-    "required": ["summary", "findings", "limitations"],
-    "additionalProperties": False,
-}
-
-
-class DelegationError(Exception):
-    def __init__(self, code, message):
-        super().__init__(message)
-        self.code = code
-
-
-def _object(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError("Duplicate JSON key")
-        result[key] = value
-    return result
-
-
-def _invalid_constant(_value):
-    raise ValueError("Invalid JSON constant")
-
-
-def json_object(raw):
-    result = json.loads(
-        raw, object_pairs_hook=_object, parse_constant=_invalid_constant
-    )
-    if not isinstance(result, dict):
-        raise TypeError("Expected a JSON object")
-    return result
 
 
 def _request(path, *, payload=None, limit, deadline):
@@ -101,32 +59,6 @@ def _request(path, *, payload=None, limit, deadline):
         raise DelegationError(
             "invalid_response", "Ollama returned invalid or oversized JSON."
         ) from error
-
-
-def _validate_input(arguments):
-    if not isinstance(arguments, dict) or set(arguments) != {"objective", "context"}:
-        raise DelegationError("invalid_request", "Supply only objective and context.")
-    objective, context = arguments["objective"], arguments["context"]
-    if (
-        not isinstance(objective, str)
-        or not objective.strip()
-        or len(objective) > OBJECTIVE_LIMIT
-    ):
-        raise DelegationError(
-            "invalid_request", "Supply a nonempty objective up to 512 characters."
-        )
-    if not isinstance(context, str) or len(context) > CONTEXT_LIMIT:
-        raise DelegationError(
-            "invalid_request", "Supply context as text up to 2,048 characters."
-        )
-    try:
-        if len(objective.encode() + context.encode()) <= INPUT_BYTES:
-            return
-    except UnicodeError:
-        pass
-    raise DelegationError(
-        "invalid_request", "Objective and context must fit in 4,096 UTF-8 bytes."
-    )
 
 
 def _check_digest(response, expected, *, loaded):
@@ -171,31 +103,11 @@ def _proposal(response):
         raise DelegationError(
             "invalid_response", "Ollama did not return a completed proposal."
         )
-    try:
-        proposal = json_object(message["content"])
-        if set(proposal) != set(PROPOSAL_SCHEMA["required"]):
-            raise ValueError("Unexpected proposal fields")
-        summary = proposal["summary"]
-        if not isinstance(summary, str) or not summary.strip() or len(summary) > 1024:
-            raise ValueError("Invalid summary")
-        for key in ("findings", "limitations"):
-            items = proposal[key]
-            if (
-                not isinstance(items, list)
-                or len(items) > 8
-                or any(not isinstance(item, str) or len(item) > 512 for item in items)
-            ):
-                raise ValueError("Invalid proposal list")
-        json.dumps(proposal, ensure_ascii=False).encode("utf-8")
-    except (KeyError, TypeError, ValueError, RecursionError) as error:
-        raise DelegationError(
-            "invalid_response", "Ollama returned an invalid proposal."
-        ) from error
-    return proposal
+    return parse_proposal(message.get("content"))
 
 
 def delegate(arguments, expected_digest):
-    _validate_input(arguments)
+    validate_request(arguments)
     started = time.monotonic()
     deadline = started + TIMEOUT
     status = _request("/api/status", limit=METADATA_BYTES, deadline=deadline)

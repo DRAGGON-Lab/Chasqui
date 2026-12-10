@@ -1,0 +1,164 @@
+"""Versioned request, proposal, and result contracts for local delegation."""
+
+import json
+
+OBJECTIVE_LIMIT = 512
+CONTEXT_LIMIT = 2048
+INPUT_BYTES = 4096
+SUMMARY_LIMIT = 1024
+ITEM_LIMIT = 512
+LIST_LIMIT = 8
+
+
+def _closed_object(properties):
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": list(properties),
+        "additionalProperties": False,
+    }
+
+
+REQUEST_SCHEMA = {
+    "$id": "urn:chasqui:delegate:request:0.1",
+    "description": "A nonblank objective and context, together at most 4,096 UTF-8 bytes.",
+    **_closed_object(
+        {
+            "objective": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": OBJECTIVE_LIMIT,
+            },
+            "context": {"type": "string", "maxLength": CONTEXT_LIMIT},
+        }
+    ),
+}
+
+_PROPOSAL_LIST = {
+    "type": "array",
+    "maxItems": LIST_LIMIT,
+    "items": {"type": "string", "maxLength": ITEM_LIMIT},
+}
+PROPOSAL_SCHEMA = {
+    "$id": "urn:chasqui:delegate:proposal:0.1",
+    **_closed_object(
+        {
+            "summary": {"type": "string", "minLength": 1, "maxLength": SUMMARY_LIMIT},
+            "findings": _PROPOSAL_LIST,
+            "limitations": _PROPOSAL_LIST,
+        }
+    ),
+}
+
+OBSERVATION_SCHEMA = _closed_object(
+    {
+        "attempt_id": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+        "model": {"type": "string", "minLength": 1},
+        "loaded_model_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "ollama_version": {"type": "string", "minLength": 1},
+        "elapsed_ms": {"type": "integer", "minimum": 0},
+    }
+)
+RESULT_SCHEMA = {
+    "$id": "urn:chasqui:delegate:result:0.1",
+    "type": "object",
+    "oneOf": [
+        _closed_object(
+            {"proposal": PROPOSAL_SCHEMA, "observation": OBSERVATION_SCHEMA}
+        ),
+        _closed_object(
+            {
+                "code": {"type": "string", "minLength": 1},
+                "message": {"type": "string", "minLength": 1},
+            }
+        ),
+    ],
+}
+
+
+class DelegationError(Exception):
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
+def _object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate JSON key")
+        result[key] = value
+    return result
+
+
+def _invalid_constant(_value):
+    raise ValueError("Invalid JSON constant")
+
+
+def json_object(raw):
+    result = json.loads(
+        raw, object_pairs_hook=_object, parse_constant=_invalid_constant
+    )
+    if not isinstance(result, dict):
+        raise TypeError("Expected a JSON object")
+    return result
+
+
+def validate_request(arguments):
+    if (
+        not isinstance(arguments, dict)
+        or arguments.keys() != REQUEST_SCHEMA["properties"].keys()
+    ):
+        raise DelegationError("invalid_request", "Supply only objective and context.")
+    objective, context = arguments["objective"], arguments["context"]
+    if (
+        not isinstance(objective, str)
+        or not objective.strip()
+        or len(objective) > OBJECTIVE_LIMIT
+    ):
+        raise DelegationError(
+            "invalid_request", "Supply a nonempty objective up to 512 characters."
+        )
+    if not isinstance(context, str) or len(context) > CONTEXT_LIMIT:
+        raise DelegationError(
+            "invalid_request", "Supply context as text up to 2,048 characters."
+        )
+    try:
+        if len(objective.encode()) + len(context.encode()) <= INPUT_BYTES:
+            return
+    except UnicodeError:
+        pass
+    raise DelegationError(
+        "invalid_request", "Objective and context must fit in 4,096 UTF-8 bytes."
+    )
+
+
+def parse_proposal(content):
+    try:
+        proposal = json_object(content)
+        if proposal.keys() != PROPOSAL_SCHEMA["properties"].keys():
+            raise ValueError("Unexpected proposal fields")
+        summary = proposal["summary"]
+        if (
+            not isinstance(summary, str)
+            or not summary.strip()
+            or len(summary) > SUMMARY_LIMIT
+        ):
+            raise ValueError("Invalid summary")
+        for key in ("findings", "limitations"):
+            items = proposal[key]
+            if (
+                not isinstance(items, list)
+                or len(items) > LIST_LIMIT
+                or any(
+                    not isinstance(item, str) or len(item) > ITEM_LIMIT
+                    for item in items
+                )
+            ):
+                raise ValueError("Invalid proposal list")
+        json.dumps(proposal, ensure_ascii=False).encode("utf-8")
+    except (TypeError, ValueError, RecursionError) as error:
+        raise DelegationError(
+            "invalid_response", "Ollama returned an invalid proposal."
+        ) from error
+    return proposal
