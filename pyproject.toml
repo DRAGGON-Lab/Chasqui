@@ -13,6 +13,7 @@ license-files = ["LICENSE"]
 dependencies = []
 
 [project.scripts]
+chasqui-andes = "chasqui.andes:main"
 chasqui-delegate = "chasqui.client:main"
 chasqui-mcp = "chasqui.mcp:main"
 chasqui-team = "chasqui.team:main"
