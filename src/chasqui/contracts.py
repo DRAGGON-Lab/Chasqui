@@ -1,6 +1,8 @@
 """Versioned request, proposal, and result contracts for local delegation."""
 
+import hashlib
 import json
+import re
 
 OBJECTIVE_LIMIT = 512
 CONTEXT_LIMIT = 2048
@@ -8,6 +10,8 @@ INPUT_BYTES = 4096
 SUMMARY_LIMIT = 1024
 ITEM_LIMIT = 512
 LIST_LIMIT = 8
+VERIFICATION_VERSION = "0.1"
+SHA256_PATTERN = re.compile(r"[0-9a-f]{64}")
 
 
 def _closed_object(properties):
@@ -162,3 +166,43 @@ def parse_proposal(content):
             "invalid_response", "Ollama returned an invalid proposal."
         ) from error
     return proposal
+
+
+def validate_result(body, *, failed=False):
+    invalid = DelegationError(
+        "invalid_response", "Chasqui returned an invalid delegation result."
+    )
+    if not isinstance(body, dict) or type(failed) is not bool:
+        raise invalid
+    if failed:
+        if body.keys() != {"code", "message"} or not all(
+            isinstance(value, str) and value for value in body.values()
+        ):
+            raise invalid
+        raise DelegationError(body["code"], body["message"])
+    if body.keys() != {"proposal", "observation"}:
+        raise invalid
+    observation = body["observation"]
+    if (
+        not isinstance(observation, dict)
+        or observation.keys() != OBSERVATION_SCHEMA["properties"].keys()
+        or type(observation["elapsed_ms"]) is not int
+        or observation["elapsed_ms"] < 0
+        or not all(
+            isinstance(observation[key], str) and observation[key]
+            for key in ("attempt_id", "model", "ollama_version", "loaded_model_digest")
+        )
+        or not re.fullmatch(r"[0-9a-f]{32}", observation["attempt_id"])
+        or not SHA256_PATTERN.fullmatch(observation["loaded_model_digest"])
+    ):
+        raise invalid
+    parse_proposal(json.dumps(body["proposal"]))
+    return body
+
+
+def request_sha256(arguments):
+    """Identify a task by its canonical JSON object, independent of key order."""
+    encoded = json.dumps(arguments, sort_keys=True, separators=(",", ":")).encode(
+        "ascii"
+    )
+    return hashlib.sha256(encoded).hexdigest()

@@ -3,7 +3,6 @@
 import argparse
 import asyncio
 import json
-import re
 import sys
 from contextlib import suppress
 
@@ -12,7 +11,6 @@ from chasqui.mcp import MESSAGE_LIMIT
 
 PROTOCOL = "2025-11-25"
 CLIENT_TIMEOUT = 130
-_DIGEST = re.compile(r"[0-9a-f]{64}")
 
 
 async def _start_server(digest):
@@ -74,44 +72,10 @@ def _validate_tool(listed):
         )
 
 
-def _validate_result(result, digest):
-    body = result.get("structuredContent")
-    failed = result.get("isError", False)
-    invalid = contracts.DelegationError(
-        "invalid_response", "Chasqui returned an invalid delegation result."
-    )
-    if not isinstance(body, dict) or type(failed) is not bool:
-        raise invalid
-    if failed:
-        if body.keys() != {"code", "message"} or not all(
-            isinstance(value, str) and value for value in body.values()
-        ):
-            raise invalid
-        raise contracts.DelegationError(body["code"], body["message"])
-    if body.keys() != {"proposal", "observation"}:
-        raise invalid
-    observation = body["observation"]
-    if (
-        not isinstance(observation, dict)
-        or observation.keys() != contracts.OBSERVATION_SCHEMA["properties"].keys()
-        or observation["loaded_model_digest"] != digest
-        or type(observation["elapsed_ms"]) is not int
-        or observation["elapsed_ms"] < 0
-        or not all(
-            isinstance(observation[key], str) and observation[key]
-            for key in ("attempt_id", "model", "ollama_version")
-        )
-        or not re.fullmatch(r"[0-9a-f]{32}", observation["attempt_id"])
-    ):
-        raise invalid
-    contracts.parse_proposal(json.dumps(body["proposal"]))
-    return body
-
-
 async def delegate(arguments, digest, *, timeout=CLIENT_TIMEOUT):
     """Return a checked proposal and observation from one local MCP invocation."""
     contracts.validate_request(arguments)
-    if not isinstance(digest, str) or not _DIGEST.fullmatch(digest):
+    if not isinstance(digest, str) or not contracts.SHA256_PATTERN.fullmatch(digest):
         raise contracts.DelegationError(
             "invalid_request",
             "The model digest must be 64 lowercase hexadecimal characters.",
@@ -146,7 +110,14 @@ async def delegate(arguments, digest, *, timeout=CLIENT_TIMEOUT):
                     "mcp_protocol_error",
                     "The local MCP server did not shut down cleanly.",
                 )
-            return _validate_result(result, digest)
+            body = contracts.validate_result(
+                result.get("structuredContent"), failed=result.get("isError", False)
+            )
+            if body["observation"]["loaded_model_digest"] != digest:
+                raise contracts.DelegationError(
+                    "invalid_response", "Chasqui reported an unexpected model digest."
+                )
+            return body
     except TimeoutError as error:
         raise contracts.DelegationError(
             "timeout", "The local MCP delegation exceeded its deadline."
@@ -167,8 +138,13 @@ def main():
     parser.add_argument(
         "--model-digest", required=True, help="Expected installed model SHA-256."
     )
+    parser.add_argument(
+        "--evidence",
+        action="store_true",
+        help="Emit a task-bound record for chasqui-verify.",
+    )
     options = parser.parse_args()
-    if not _DIGEST.fullmatch(options.model_digest):
+    if not contracts.SHA256_PATTERN.fullmatch(options.model_digest):
         parser.error("--model-digest must be 64 lowercase hexadecimal characters.")
     try:
         raw = sys.stdin.buffer.read(MESSAGE_LIMIT + 1)
@@ -189,6 +165,12 @@ def main():
     except contracts.DelegationError as error:
         print(json.dumps({"code": error.code, "message": str(error)}))
         return 1
+    if options.evidence:
+        result = {
+            "schema_version": contracts.VERIFICATION_VERSION,
+            "request_sha256": contracts.request_sha256(arguments),
+            "result": result,
+        }
     print(json.dumps(result))
     return 0
 
