@@ -1,6 +1,7 @@
 import json
 import subprocess
 import sys
+from importlib.metadata import version as installed_version
 
 import pytest
 
@@ -15,15 +16,17 @@ def request(identifier, method, **params):
     return {"jsonrpc": "2.0", "id": identifier, "method": method, "params": params}
 
 
-def session(*requests, mock=None):
+def session(*requests, mock=None, protocol_version="2025-11-25", model=None):
     command = [sys.executable, "-m", "chasqui.mcp"]
     if mock is not None:
         command = [sys.executable, "-c", mock]
+    if model is not None:
+        command.extend(["--model", model])
     messages = [
         request(
             1,
             "initialize",
-            protocolVersion="2025-11-25",
+            protocolVersion=protocol_version,
             clientInfo={"name": "test", "version": "1.0"},
             capabilities={},
         ),
@@ -43,27 +46,80 @@ def session(*requests, mock=None):
     return {line["id"]: line for line in map(json.loads, run.stdout.splitlines())}
 
 
-def test_discovers_one_tool_and_rejects_extra_arguments_before_inference():
+@pytest.mark.parametrize("version", ["2025-11-25", "2025-06-18", "2025-03-26"])
+def test_advertises_delegation_contract_and_preserves_legacy_results(version):
     replies = session(
         request(2, "tools/list"),
-        request(
-            3,
-            "tools/call",
-            name="delegate",
-            arguments={**ARGUMENTS, "path": "/some/path"},
-        ),
+        request(3, "tools/call", name="delegate", arguments={**ARGUMENTS, "extra": 0}),
         request(4, "tools/call", name="unknown", arguments=ARGUMENTS),
+        protocol_version=version,
     )
-
-    assert replies[1]["result"]["protocolVersion"] == "2025-11-25"
-    assert [tool["name"] for tool in replies[2]["result"]["tools"]] == ["delegate"]
-    assert replies[3]["result"]["isError"] is True
-    assert replies[3]["result"]["structuredContent"]["code"] == "invalid_request"
+    negotiated = replies[1]["result"]
+    assert negotiated["protocolVersion"] == version
+    assert negotiated["serverInfo"]["version"] == installed_version("chasqui")
+    tools = replies[2]["result"]["tools"]
+    assert [tool["name"] for tool in tools] == ["delegate"]
     assert replies[4]["error"]["code"] == -32602
+    tool = tools[0]
+    result = replies[3]["result"]
+    assert tool["inputSchema"]["$id"] == "urn:chasqui:delegate:request:0.1"
+    assert result["isError"] is True
+    failure = json.loads(result["content"][0]["text"])
+    assert failure["code"] == "invalid_request"
+    if version == "2025-03-26":
+        assert "outputSchema" not in tool
+        assert "structuredContent" not in result
+    else:
+        schema = tool["outputSchema"]
+        assert schema["$id"] == "urn:chasqui:delegate:result:0.1"
+        assert schema["type"] == "object"
+        assert [set(shape["required"]) for shape in schema["oneOf"]] == [
+            {"proposal", "observation"},
+            {"code", "message"},
+        ]
+        assert result["structuredContent"] == failure
 
 
-def test_delegates_once_and_returns_structured_proposal():
+def test_enforces_text_limits_before_contacting_provider():
     mock = """
+from chasqui import mcp, ollama
+from unittest.mock import patch
+
+failure = ollama.DelegationError("unavailable", "test transport")
+with patch.object(ollama, "_request", side_effect=failure) as transport:
+    mcp.main()
+    assert transport.call_count == 1
+    assert transport.call_args.args == ("/api/status",)
+"""
+    bad_inputs = [
+        {"objective": " \t", "context": ""},
+        {"objective": "Review", "context": 1},
+        {"objective": "x" * 513, "context": ""},
+        {"objective": "Review", "context": "x" * 2049},
+        {"objective": "x", "context": "🚀" * 1024},
+        {"objective": "Review", "context": "\ud800"},
+    ]
+    calls = [
+        request(index, "tools/call", name="delegate", arguments=arguments)
+        for index, arguments in enumerate(bad_inputs, start=2)
+    ]
+    at_limit = {"objective": "xxxx", "context": "é" * 2046}
+    limit_id = len(calls) + 2
+    calls.append(request(limit_id, "tools/call", name="delegate", arguments=at_limit))
+    replies = session(*calls, mock=mock)
+    for index in range(2, 2 + len(bad_inputs)):
+        result = replies[index]["result"]
+        assert result["isError"] is True
+        assert result["structuredContent"]["code"] == "invalid_request"
+    assert replies[limit_id]["result"]["structuredContent"]["code"] == "unavailable"
+
+
+@pytest.mark.parametrize("model", [None, "mimo-v2.6:9b"])
+def test_delegates_once_to_the_pinned_model(model):
+    expected_model = model or "qwen3.6:35b-mlx"
+    mock = (
+        f"target = {expected_model!r}\n"
+        + """
 from chasqui import mcp, ollama
 from unittest.mock import patch
 import json
@@ -74,9 +130,12 @@ def request(path, *, payload=None, limit, deadline):
     if path == "/api/version":
         return {"version": "0.40.21"}
     if path in ("/api/tags", "/api/ps"):
-        return {"models": [{"name": ollama.MODEL, "digest": "a" * 64}]}
+        entries = [{"name": target, "digest": "a" * 64}]
+        if target != ollama.MODEL:
+            entries.insert(0, {"name": ollama.MODEL, "digest": "b" * 64})
+        return {"models": entries}
     assert path == "/api/chat"
-    assert payload["model"] == "qwen3.6:35b-mlx:local"
+    assert payload["model"] == f"{target}:local"
     assert "tools" not in payload and not payload["truncate"]
     assert payload["options"]["num_predict"] == 1024
     assert len(payload["messages"]) == 2
@@ -84,7 +143,7 @@ def request(path, *, payload=None, limit, deadline):
     assert task["context"] == "The widget must be blue."
     proposal = {"summary": "Widget requirement", "findings": ["Blue"], "limitations": []}
     return {
-        "model": ollama.LOCAL_MODEL,
+        "model": f"{target}:local",
         "done": True,
         "done_reason": "stop",
         "message": {"role": "assistant", "content": json.dumps(proposal)},
@@ -96,11 +155,23 @@ with patch.object(ollama, "_request", side_effect=request) as transport:
         "/api/status", "/api/version", "/api/tags", "/api/chat", "/api/ps"
     ]
 """
-    call = request(2, "tools/call", name="delegate", arguments=ARGUMENTS)
-    result = session(call, mock=mock)[2]["result"]
+    )
+    call = request(3, "tools/call", name="delegate", arguments=ARGUMENTS)
+    replies = session(request(2, "tools/list"), call, mock=mock, model=model)
+    schema = replies[2]["result"]["tools"][0]["outputSchema"]["oneOf"][0]
+    result = replies[3]["result"]
     assert not result["isError"]
     body = result["structuredContent"]
+    assert body.keys() == schema["properties"].keys()
+    assert (
+        body["proposal"].keys() == schema["properties"]["proposal"]["properties"].keys()
+    )
+    assert (
+        body["observation"].keys()
+        == schema["properties"]["observation"]["properties"].keys()
+    )
     assert body["proposal"]["findings"] == ["Blue"]
+    assert body["observation"]["model"] == expected_model
     assert body["observation"]["loaded_model_digest"] == DIGEST
     assert json.loads(result["content"][0]["text"]) == body
 
@@ -143,6 +214,18 @@ def test_blocks_inference_when_preflight_fails(
     [
         ("not JSON", None, DIGEST, "invalid_response"),
         (
+            '{"summary":"ok","findings":[],"limitations":[],"extra":0}',
+            None,
+            DIGEST,
+            "invalid_response",
+        ),
+        (
+            '{"summary":"ok","findings":[1],"limitations":[]}',
+            None,
+            DIGEST,
+            "invalid_response",
+        ),
+        (
             r'{"summary":"\ud800","findings":[],"limitations":[]}',
             None,
             DIGEST,
@@ -172,7 +255,7 @@ def test_discards_bad_inference_results(
         "/api/version": {"version": "0.40.21"},
         "/api/tags": {"models": [{"name": ollama.MODEL, "digest": DIGEST}]},
         "/api/chat": {
-            "model": ollama.LOCAL_MODEL,
+            "model": f"{ollama.MODEL}:local",
             "done": True,
             "done_reason": "stop",
             "message": {

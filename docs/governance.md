@@ -13,10 +13,10 @@ Normative reference: ANDES commit [097bd91905cb92b0e7033fba9067bc9e4d3653b3](htt
 
 ## Adoption and boundaries
 
-Apply the norms and pull-based development now. No automatic installation, vendoring or import of ANDES modules. M1 Chasqui local records are producer observations, not ANDES v1 records. M6 adapter will demonstrate actual schema and semantic validation using separate operator-owned context and exact upstream identity. If earlier lifecycle adoption is useful, use upstream tooling within its existing tested envelope; do not duplicate or bypass it.
+ANDES owns task authority, acceptance, and handoff. Chasqui produces local proposals and observations. The adapter invokes the pinned upstream validator with a separate operator-owned context. Use upstream tools within their supported scope. Installation, vendoring and imports require explicit approval.
 
 Use separate statuses pass, fail, partial, not_run, not_applicable for functional correctness, engineering quality, mathematical correctness, scientific validity, reproducibility and human understanding. Each has rationale and evidence. An output, exit code or hash alone does not establish independent review or truth. Changes to protected criteria or checks require recorded human approval independent of the task producer. When using ANDES v1 records, the external revision approval must bind the exact predecessor and successor contract digests. L2 architecture and infrastructure require independent exact-revision review and human acceptance.
 
-Private receipts, raw prompts, local paths containing personal details, credentials, research data and protected evaluation remain outside public Git. Public synthetic fixtures require review. No automatic Observatory import; later opt-in export follows the pinned schema, consent and institutional requirements. A consented archive is not a permission grant or approval. Preserve upstream license/attribution and audit exact sources before code reuse.
+Private receipts, raw prompts, personal paths, credentials, research data and protected evaluation stay outside public Git. Review synthetic fixtures before publishing. Observatory imports require explicit selection and upstream consent and institutional approval. Preserve upstream licenses and attribution.
 
 Pin updates require a reviewed ADR or scoped compatibility task. Do not track floating main silently.

@@ -5,7 +5,7 @@ build-backend = "uv_build"
 [project]
 name = "chasqui"
 version = "0.1.0"
-description = "Foundation package for the Chasqui agent execution runtime"
+description = "Local model delegation, team workflows, and evidence verification"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 license = "MIT"
@@ -13,7 +13,12 @@ license-files = ["LICENSE"]
 dependencies = []
 
 [project.scripts]
+chasqui-andes = "chasqui.andes:main"
+chasqui-delegate = "chasqui.client:main"
+chasqui-evaluate = "chasqui.evaluate:main"
 chasqui-mcp = "chasqui.mcp:main"
+chasqui-team = "chasqui.team:main"
+chasqui-verify = "chasqui.verify:main"
 
 [dependency-groups]
 dev = ["pytest>=9.2,<10", "ruff>=0.17.6,<0.18"]

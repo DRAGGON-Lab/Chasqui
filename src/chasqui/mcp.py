@@ -2,30 +2,18 @@
 
 import argparse
 import json
-import re
 import signal
 import sys
 
-from chasqui import __version__, ollama
+from chasqui import __version__, contracts, ollama
 
 PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")
+TEXT_ONLY_VERSION = "2025-03-26"
 MESSAGE_LIMIT = 64 * 1024
 TOOL = {
     "name": "delegate",
     "description": "Ask one local Goldfish for a proposal using only the supplied task text.",
-    "inputSchema": {
-        "type": "object",
-        "properties": {
-            "objective": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": ollama.OBJECTIVE_LIMIT,
-            },
-            "context": {"type": "string", "maxLength": ollama.CONTEXT_LIMIT},
-        },
-        "required": ["objective", "context"],
-        "additionalProperties": False,
-    },
+    "inputSchema": contracts.REQUEST_SCHEMA,
 }
 
 
@@ -39,12 +27,12 @@ def _reply(identifier, *, result=None, error=None):
     print(json.dumps(response, allow_nan=False), flush=True)
 
 
-def _call(arguments, digest, version):
+def _call(arguments, digest, version, model):
     try:
         signal.setitimer(signal.ITIMER_REAL, ollama.TIMEOUT)
-        body = ollama.delegate(arguments, digest)
+        body = ollama.delegate(arguments, digest, model=model)
         failed = False
-    except ollama.DelegationError as error:
+    except contracts.DelegationError as error:
         body = {"code": error.code, "message": str(error)}
         failed = True
     finally:
@@ -53,12 +41,12 @@ def _call(arguments, digest, version):
         "content": [{"type": "text", "text": json.dumps(body)}],
         "isError": failed,
     }
-    if version != "2025-03-26":
+    if version != TEXT_ONLY_VERSION:
         result["structuredContent"] = body
     return result
 
 
-def _serve(digest):
+def _serve(digest, model):
     version = None
     ready = False
     while raw := sys.stdin.buffer.readline(MESSAGE_LIMIT + 1):
@@ -66,7 +54,7 @@ def _serve(digest):
             _reply(None, error=(-32600, "Message too large."))
             return
         try:
-            request = ollama.json_object(raw)
+            request = contracts.json_object(raw)
         except TypeError:
             _reply(None, error=(-32600, "Invalid JSON-RPC request."))
             continue
@@ -115,20 +103,24 @@ def _serve(digest):
         elif not ready:
             _reply(identifier, error=(-32002, "Initialize the MCP session first."))
         elif method == "tools/list":
-            _reply(identifier, result={"tools": [TOOL]})
+            tool = TOOL
+            if version != TEXT_ONLY_VERSION:
+                tool = {**TOOL, "outputSchema": contracts.RESULT_SCHEMA}
+            _reply(identifier, result={"tools": [tool]})
         elif method == "tools/call":
             if params.get("name") != TOOL["name"]:
                 _reply(identifier, error=(-32602, "Unknown tool."))
             else:
                 _reply(
-                    identifier, result=_call(params.get("arguments"), digest, version)
+                    identifier,
+                    result=_call(params.get("arguments"), digest, version, model),
                 )
         else:
             _reply(identifier, error=(-32601, "Method not supported."))
 
 
 def _deadline_expired(_signum, _frame):
-    raise ollama.DelegationError("timeout", "The Ollama request timed out.")
+    raise contracts.DelegationError("timeout", "The Ollama request timed out.")
 
 
 def main():
@@ -136,13 +128,22 @@ def main():
     parser.add_argument(
         "--model-digest", required=True, help="Expected installed model SHA-256."
     )
-    digest = parser.parse_args().model_digest
-    if not re.fullmatch(r"[0-9a-f]{64}", digest):
+    parser.add_argument(
+        "--model",
+        default=ollama.MODEL,
+        help=f"Installed local model name:tag (default: {ollama.MODEL}).",
+    )
+    options = parser.parse_args()
+    if not contracts.SHA256_PATTERN.fullmatch(options.model_digest):
         parser.error("--model-digest must be 64 lowercase hexadecimal characters.")
+    try:
+        contracts.validate_model(options.model)
+    except contracts.DelegationError as error:
+        parser.error(str(error))
     if not hasattr(signal, "setitimer"):
         parser.error("The MCP server requires POSIX interval timers.")
     signal.signal(signal.SIGALRM, _deadline_expired)
-    _serve(digest)
+    _serve(options.model_digest, options.model)
 
 
 if __name__ == "__main__":
